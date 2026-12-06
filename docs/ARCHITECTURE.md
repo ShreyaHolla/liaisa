@@ -21,7 +21,7 @@
 | P4 | **Save before send** | Every enquiry and estimate is in MySQL before any email goes out. A failure never loses a lead. |
 | P5 | **Secrets live only on the server** | API keys and passwords come from environment variables: never in the repo, browser, logs or prompts. |
 | P6 | **Mock first, real AI last** | Every AI path has a mock. Real Claude calls only in the eval run, rehearsals and the demo. |
-| P7 | **Boring, small and deployable** | One Node.js process, one database, server-rendered pages, no build step. Nothing the team can't debug at 2 a.m. on 19 November. |
+| P7 | **Small and deployable** | One Node.js process, one database, server-rendered pages, no build step. Nothing the team can't debug at 2 a.m. |
 
 ---
 
@@ -643,17 +643,3 @@ Not built now, but the design doesn't block it:
 4. **Batch evals:** use the Message Batches API for cheaper large evaluation runs.
 
 ---
-
-## 14. Things to verify on day 1
-
-Answered by the kickoff slides: hosting path (Node.js, Economy, 1-month term), deploy method (zip via `gddy` CLI, preview URL, publish), mailbox type (Titan Pro Light, 1 month) and its SMTP host and username format. See §3.4.
-
-Still to check:
-- [ ] Node.js app requirements guide: Node version, start command, `PORT`, folder layout, whether `node_modules` goes in the zip, how env vars are set
-- [ ] Exact `gddy` commands for deploy, preview, publish and DNS (write them into §3.5 and `CLAUDE.md`)
-- [ ] **Is a MySQL database included with the Economy plan?** If not, ask at office hours (4–5 PM IST) before building M4. Keep all SQL inside `db/repos/` so a change of database only touches that folder.
-- [ ] Whether the host keeps the process running or sleeps it when idle
-- [ ] What backups the Economy plan includes
-- [ ] SMTP port and TLS setting for Titan (465 SSL is the usual default); send a test with a 10-line script
-- [ ] SPF, DKIM and DMARC records present on `liaisa.co.in` after the mailbox is created
-- [ ] Prompt-caching minimum length for Haiku 5.5, and current model prices
