@@ -324,3 +324,15 @@ test('DB_TABLE: default, valid names, and invalid names turn persistence off wit
 
 const bootWith = (adapter, opts) => boot(adapter, opts);
 const encodeOf = (proc) => encode(proc.registry.snapshot());
+
+test('mysqlPoolOptions: TLS and public-key retrieval are opt-in', async () => {
+  const { mysqlPoolOptions } = await import('../../src/db/persistence/mysqlAdapter.js');
+  const db = { host: 'h', port: 3306, user: 'u', password: 'p', name: 'n' };
+  const plain = mysqlPoolOptions({ ...db, ssl: 'off', allowPublicKey: false });
+  assert.equal(plain.ssl, undefined);
+  assert.equal(plain.allowPublicKeyRetrieval, undefined);
+  assert.deepEqual(mysqlPoolOptions({ ...db, ssl: 'require' }).ssl, { rejectUnauthorized: true });
+  assert.deepEqual(mysqlPoolOptions({ ...db, ssl: 'no-verify' }).ssl, { rejectUnauthorized: false });
+  assert.equal(mysqlPoolOptions({ ...db, allowPublicKey: true }).allowPublicKeyRetrieval, true);
+  assert.equal(mysqlPoolOptions({ ...db }).database, 'n');
+});

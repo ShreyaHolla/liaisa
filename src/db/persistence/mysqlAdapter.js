@@ -5,15 +5,24 @@ import { DEFAULT_TABLE, isValidTable } from './tableName.js';
 
 const KEEP = 3;
 
+/** Connection options for the pool. TLS and public-key retrieval are opt-in (DB_SSL, DB_ALLOW_PUBLIC_KEY). */
+export function mysqlPoolOptions(db) {
+  const options = {
+    host: db.host, port: db.port, user: db.user, password: db.password, database: db.name,
+    connectionLimit: 2, connectTimeout: 8000, charset: 'utf8mb4', dateStrings: true,
+  };
+  if (db.ssl === 'require') options.ssl = { rejectUnauthorized: true };
+  else if (db.ssl === 'no-verify') options.ssl = { rejectUnauthorized: false };
+  if (db.allowPublicKey) options.allowPublicKeyRetrieval = true;
+  return options;
+}
+
 export async function createMysqlAdapter(db, { keep = KEEP } = {}) {
   const table = db.table ?? DEFAULT_TABLE;
   if (!isValidTable(table)) throw new Error('invalid DB_TABLE');
   const TABLE = `\`${table}\``;
   const mysql = await import('mysql2/promise');
-  const pool = mysql.createPool({
-    host: db.host, port: db.port, user: db.user, password: db.password, database: db.name,
-    connectionLimit: 2, connectTimeout: 8000, charset: 'utf8mb4', dateStrings: true,
-  });
+  const pool = mysql.createPool(mysqlPoolOptions(db));
   return {
     async loadAll() {
       try {

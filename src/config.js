@@ -60,6 +60,11 @@ const schema = z
     DB_NAME: opt(z.string()),
     // Snapshot table name. Put in SQL text, so it is checked below (an invalid one turns persistence off).
     DB_TABLE: withDefault(z.string(), DEFAULT_TABLE),
+    // How to reach MySQL 8 when it asks for full password authentication (PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED).
+    // DB_SSL=require encrypts and checks the server certificate; no-verify encrypts but does not check it.
+    // DB_ALLOW_PUBLIC_KEY=true lets the driver fetch the server's RSA key without TLS (use only if TLS does not work).
+    DB_SSL: withDefault(z.enum(['off', 'require', 'no-verify']), 'off'),
+    DB_ALLOW_PUBLIC_KEY: bool('false'),
     MAIL_ENABLED: bool('false'),
     ANTHROPIC_API_KEY: opt(z.string()),
     SMTP_HOST: opt(z.string()),
@@ -129,7 +134,7 @@ export function loadConfig(env = process.env) {
     if (off.length) warnings.push(`Disabled features in production: ${off.join('; ')}`);
   }
 
-  let db = e.DB_HOST ? { host: e.DB_HOST, port: e.DB_PORT, user: e.DB_USER, password: e.DB_PASSWORD, name: e.DB_NAME, table: e.DB_TABLE } : null;
+  let db = e.DB_HOST ? { host: e.DB_HOST, port: e.DB_PORT, user: e.DB_USER, password: e.DB_PASSWORD, name: e.DB_NAME, table: e.DB_TABLE, ssl: e.DB_SSL, allowPublicKey: e.DB_ALLOW_PUBLIC_KEY } : null;
   let dbOff = null; // why persistence is off although DB_HOST is set
   if (db && !isValidTable(e.DB_TABLE)) {
     db = null;

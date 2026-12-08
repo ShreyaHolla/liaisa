@@ -36,6 +36,16 @@ The preview and the published site use the same database. Two instances writing 
 - **Size:** the snapshot grows with `aiCalls`, `emails` and `activity`. A warning is logged at 3 MB and each time it doubles. There is no pruning.
 - **`/healthz`:** `db` is `true` only while saving works.
 
+## If the log says `PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED`
+
+MySQL 8 sometimes asks for full password authentication, and the driver refuses to fetch the server's RSA key over an unencrypted connection. Set one of these as environment variables, in this order:
+
+1. `DB_SSL=no-verify` encrypts the connection but does not check the server certificate (managed databases often use a private certificate authority).
+2. `DB_SSL=require` encrypts and checks the certificate.
+3. `DB_ALLOW_PUBLIC_KEY=true` only if TLS does not work. The password is then protected on the network only by the provider's private network.
+
+Prefer TLS: the snapshot contains customer details and password hashes, and it travels over this connection.
+
 ## Reading a snapshot
 
 ```sql
