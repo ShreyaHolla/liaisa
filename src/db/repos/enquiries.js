@@ -1,4 +1,4 @@
-// In-memory `enquiries` table (PRD §7.2). Data resets on restart; MySQL replaces this later.
+// The `enquiries` table (PRD §7.2). Held in memory and saved through src/db/persistence.
 import { createTable } from './table.js';
 import { ulid } from '../../util/ulid.js';
 
