@@ -70,7 +70,7 @@ paths:
       summary: Health check (TC-REQ-01, TC-SEC-07)
       responses:
         '200':
-          description: App up. `db` false means MySQL is unreachable (still 200 so the host doesn't restart-loop).
+          description: App up. `db` is true while saved data is being written to MySQL. False means memory-only (MySQL not configured, unreachable, table missing, or writes switched off); still 200 so the host doesn't restart-loop.
           content:
             application/json:
               schema:

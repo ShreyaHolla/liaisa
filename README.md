@@ -48,7 +48,7 @@ Every AI-written element (the assistant's questions, the summaries, drafted mess
 
 **For judges:** you can create your own business at `/signup` with any email and see the whole owner experience (approvals, setup, share link and QR code, Client Finder). Demo owner credentials for the Mehfil Kitchen business are in the submission form, not in this repository.
 
-> This is a demo environment. Data is kept in memory and resets when the app restarts or is redeployed.
+> This is a demo environment. Data is saved to MySQL and survives restarts and redeploys, but may be cleared at any time. Owners log in again after a restart.
 
 ---
 
@@ -157,7 +157,7 @@ Liaisa was designed and built in a few days with Claude and Claude Code. The pro
 
 ## Known limits and next steps
 
-- **Data is in memory** and resets on restart. MySQL repositories are specified in the architecture and are the next step.
+- **Data is saved as one MySQL snapshot** (in memory while running, written about a second after each change and on shutdown), not as separate tables. It needs the one-off table in [`docs/PERSISTENCE.md`](docs/PERSISTENCE.md); without it, or if MySQL is down, the app runs in memory only and nothing is saved. Sessions are in memory, so owners log in again after a restart.
 - **Outbound email from the hosting environment** may be blocked. The contact form saves every message and shows it, with its delivery status, on the owner's Messages page.
 - **WhatsApp is click-to-chat:** the owner taps send. Automatic WhatsApp messages need the WhatsApp Business Platform, which is paid.
 - **Not yet built:** email verification, password reset, payments, custom domains per business, automatic follow-up scheduling, approving quotes from WhatsApp.

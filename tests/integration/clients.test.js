@@ -5,8 +5,9 @@ import request from 'supertest';
 import { setupOwner, login, byName, MAIL_FROM } from '../helpers/ownerApp.js';
 import { sendDraft } from '../../src/services/clients/outreach.js';
 import { NotFoundError } from '../../src/errors.js';
+import { SEEDED, label } from '../helpers/dates.js';
 
-const SANJAY = 'e:sanjay@example.test'; // seeded: accepted, event 20 Dec
+const SANJAY = 'e:sanjay@example.test'; // seeded: accepted, event on the last seeded date
 const NEHA = 'e:neha@example.test'; // seeded: lost with no reply
 const DAY = 86400000;
 
@@ -42,7 +43,7 @@ test('the Client Finder needs the owner login, is linked from the dashboard, and
 test('Reconnect lists past customers with service, date, outcome and a rule-based reason', async () => {
   const ctx = await world();
   const page = await ctx.o.get('/owner/clients?tab=reconnect');
-  for (const text of ['Sanjay Kulkarni', 'Veg buffet', 'Sun 20 Dec', 'Accepted', 'Neha Banerjee', 'No reply']) assert.ok(page.text.includes(text), text);
+  for (const text of ['Sanjay Kulkarni', 'Veg buffet', label(SEEDED.sanjay), 'Accepted', 'Neha Banerjee', 'No reply']) assert.ok(page.text.includes(text), text);
   assert.match(page.text, /Draft message<span class="sr"> for Sanjay Kulkarni/);
   for (const name of ['Kavita Reddy', 'Arjun Mehta', 'Priya Nair']) assert.ok(!page.text.includes(`<strong>${name}</strong>`), `${name} is still active`);
 });
@@ -53,7 +54,7 @@ test('draft (mock AI): editable, from the facts only, no prices, with only the b
   assert.equal(res.status, 201);
   assert.equal(res.body.channel, 'email');
   assert.equal(res.body.source, 'ai');
-  assert.match(res.body.message, /^Hi Sanjay, this is Mehfil Kitchen\. We remember your veg buffet enquiry for your anniversary on Sun 20 Dec\./);
+  assert.ok(res.body.message.startsWith(`Hi Sanjay, this is Mehfil Kitchen. We remember your veg buffet enquiry for your anniversary on ${label(SEEDED.sanjay)}.`));
   assert.ok(res.body.message.endsWith('You can reach us any time: https://liaisa.co.in/b/mehfil-kitchen/enquire'));
   assert.ok(!/₹|\bRs\b|price|discount|\d{3,}/i.test(res.body.message.replace('https://liaisa.co.in/b/mehfil-kitchen/enquire', '')));
   assert.equal(ctx.mailer.sent.length, 0, 'drafting sends nothing');

@@ -5,11 +5,13 @@ import { seed } from '../../src/seed.js';
 import { createMockClient } from '../../src/ai/mockClient.js';
 import { createContactMessageStore } from '../../src/db/repos/contactMessages.js';
 
+import { SUNDAY, dayMonth } from './dates.js';
+
 export const START = {
   name: 'Priya Nair',
   channel: 'email',
   email: 'priya@example.test',
-  description: 'Veg lunch for 40 people on 13 Dec in Koramangala',
+  description: `Veg lunch for 40 people on ${dayMonth(SUNDAY)} in Koramangala`,
 };
 
 /** Fresh app, repos (seeded) and scripted mock AI. A fresh app also resets rate-limit counters. */

@@ -18,7 +18,7 @@
 | P1 | **AI only where language is needed** | Claude interprets enquiries and rate cards. Everything else (prices, status, email, scheduling) is deterministic code. |
 | P2 | **The server is the source of truth** | Claude's output is validated against a schema and the price is recalculated on the server. Model-written numbers are never stored as fact. |
 | P3 | **A person approves before anything leaves** | No estimate, email or WhatsApp link reaches a customer without an owner approval record. |
-| P4 | **Save before send** | Every enquiry and estimate is in MySQL before any email goes out. A failure never loses a lead. |
+| P4 | **Save before send** | Every enquiry and estimate is saved to the repos (and so marked for the MySQL snapshot) before any email goes out, and a send that fails is recorded and can be retried. The snapshot is written about a second after a change and is not awaited before a send, so a crash in that second can lose the last changes (§6.2). |
 | P5 | **Secrets live only on the server** | API keys and passwords come from environment variables: never in the repo, browser, logs or prompts. |
 | P6 | **Mock first, real AI last** | Every AI path has a mock. Real Claude calls only in the eval run, rehearsals and the demo. |
 | P7 | **Small and deployable** | One Node.js process, one database, server-rendered pages, no build step. Nothing the team can't debug at 2 a.m. |
@@ -62,7 +62,7 @@ flowchart LR
 |---|---|---|
 | Claude API | Enquiry agent, rate-card conversion | Fallback structured form (F10); owner still gets the enquiry |
 | SMTP (GoDaddy mailbox) | Estimates, follow-ups, contact form, owner notices | Saved with `failed` status; **Retry** on the dashboard; WhatsApp button still works |
-| MySQL | Everything persistent | App returns a friendly error page; `/healthz` reports `db: false` |
+| MySQL | The saved snapshot (§6.2) | App keeps serving from memory with writes off, nothing is saved until it is back; `/healthz` reports `db: false` |
 | WhatsApp | Owner-sent messages | Nothing breaks; it's only a link the owner opens |
 
 ---
@@ -91,9 +91,9 @@ flowchart TB
 ### 3.1 Environments
 | Env | Where | Database | AI | Email |
 |---|---|---|---|---|
-| `development` | Laptop | Local MySQL (Docker or native) | `AI_MODE=mock` | Fake transport (logs the email) |
-| `test` | Laptop + CI | Test DB, reset per run | `mock` | Fake transport |
-| `production` | GoDaddy Node.js Hosting | GoDaddy MySQL | `live`, testing key until rehearsals, then finale key | GoDaddy SMTP |
+| `development` | Laptop | None needed: memory-only unless `DB_HOST` is set | `AI_MODE=mock` | Fake transport (logs the email) |
+| `test` | Laptop + CI | None: memory-only, fresh for each test (a fake snapshot adapter tests persistence) | `mock` | Fake transport |
+| `production` | GoDaddy Node.js Hosting | GoDaddy MySQL (one `liaisa_snapshots` table, created by hand: `docs/PERSISTENCE.md`) | `live`, testing key until rehearsals, then finale key | GoDaddy SMTP |
 
 No staging environment: there isn't time. Instead: mocks + the eval run locally, then deploy to production behind owner login.
 
@@ -138,7 +138,7 @@ npm test
 git push
 
 # 3. Build the deploy zip (script: npm run package)
-#    - includes: package.json, package-lock.json, src/, prompts/, db/migrations/
+#    - includes: package.json, package-lock.json, src/, prompts/
 #    - excludes: .env*, node_modules/ (unless the requirements guide says to include it),
 #      tests/, docs/, coverage/, *.zip
 #    - name: liaisa-<git short sha>.zip  (keep the last 3 locally for rollback)
@@ -149,8 +149,9 @@ gddy [ deploy command from the requirements guide ] liaisa-<sha>.zip
 gddy [ publish command ]
 
 # 5. Database
-npm run migrate           # against production MySQL; additive, idempotent
-npm run seed              # only on a new, empty database
+#    Nothing to run. The liaisa_snapshots table is created once by hand (docs/PERSISTENCE.md).
+#    The app loads the newest snapshot before it listens and seeds the demo business itself
+#    only when there is none. Check the start-up log says "loaded snapshot" or "starting from the seed".
 
 # 6. Smoke test on https://liaisa.co.in (TestCases.md §7 "After deploy")
 ```
@@ -166,11 +167,11 @@ Fill in the exact `gddy` commands here and in `CLAUDE.md` the first time they wo
 | App broken (500s, `/healthz` fails, pages wrong) | Re-deploy and publish the previous zip (`liaisa-<previous sha>.zip`) | ~5 min |
 | Claude misbehaving or costs spiking | Set `AI_ENABLED=false` on the host (everyone gets the fallback form), then fix | ~1 min |
 | Email sending broken | Nothing is lost (save-before-send). Owner uses **Send on WhatsApp**; fix SMTP; use **Retry** | — |
-| Bad migration | Migrations are additive (new tables/columns only), so the previous app version still runs. Restore from backup (§6.1) only if data was damaged | ~10 min |
+| Saved data missing or wrong after a deploy | Re-deploy the previous zip; it reads the same snapshot format. If data was damaged, restore the exported snapshot (§6.1) | ~10 min |
 
 Rules that make rollback possible:
-- Never deploy without first making a backup (§6.1).
-- Never write a migration that drops or renames a column during the hackathon. Add new columns; stop using old ones.
+- Before deploying, export the `liaisa_snapshots` table in the SQL console (§6.1).
+- Never change the snapshot format without keeping the old one readable. An unreadable snapshot is never overwritten: the app runs memory-only with writes off (§6.2).
 - Keep the last 3 deploy zips locally, named by git commit.
 - Don't deploy in the last 2 hours before the 20 Nov submission or the 11 Dec finale, except to roll back.
 
@@ -196,7 +197,7 @@ flowchart TB
         CF["clientFinder"]
     end
     subgraph Adapters["Adapters (talk to the outside world)"]
-        REPO["db/repos/*<br/>parameterised SQL"]
+        REPO["db/repos/*<br/>in-memory repos<br/>+ db/persistence (snapshots)"]
         CC["ai/claudeClient<br/>(live | mock)"]
         TX["mail/transport<br/>(smtp | fake)"]
     end
@@ -243,12 +244,11 @@ liaisa/
 │   ├── mail/
 │   │   ├── smtpTransport.js      # nodemailer
 │   │   └── fakeTransport.js      # records emails in memory / logs
+│   ├── seed.js                   # demo business + approved pricing config (no Claude call)
 │   ├── db/
-│   │   ├── pool.js
-│   │   ├── migrate.js
-│   │   ├── migrations/001_init.sql …
-│   │   ├── seed.js               # demo business + approved pricing config (no Claude call)
-│   │   └── repos/                # enquiries.js, estimates.js, followups.js, emails.js, aiCalls.js …
+│   │   ├── registry.js           # businesses, owners, id counters; snapshot() / restore()
+│   │   ├── repos/                # in-memory repos (table.js, enquiries.js, estimates.js, simple.js …), synchronous
+│   │   └── persistence/          # codec.js (JSON, tagged Dates), persister.js, mysqlAdapter.js, recover.js
 │   ├── views/                    # EJS: layouts/, pages/, partials/, owner/
 │   └── public/                   # css/, js/ (small vanilla scripts), img/
 ├── prompts/
@@ -277,10 +277,10 @@ liaisa/
 | Web | Express | Small, well known |
 | Views | EJS (auto-escaping `<%= %>`) | No front-end build; never use unescaped `<%- %>` with user or AI data |
 | Validation | zod | Env, request bodies, AI tool outputs, pricing config |
-| DB driver | mysql2/promise | Parameterised queries only; no string-built SQL |
+| DB driver | mysql2/promise | Only the snapshot adapter uses it: fixed statements, bound parameters |
 | AI | @anthropic-ai/sdk | Tool use, prompt caching, usage stats |
 | Email | nodemailer | SMTP to the GoDaddy mailbox |
-| Security | helmet, express-rate-limit, express-session (MySQL store), CSRF tokens, bcrypt | |
+| Security | helmet, express-rate-limit, express-session (MemoryStore), CSRF tokens, bcrypt | |
 | IDs | ulid (public IDs), `crypto.randomBytes(32)` base64url (quote tokens) | |
 | Logging | pino (JSON) | Redacts secrets, emails, phones |
 | Tests | node:test (or vitest), supertest | |
@@ -459,10 +459,10 @@ erDiagram
 ```
 
 **Data rules**
-- Money is `DECIMAL(12,2)`; JavaScript does maths in integer paise and converts at the edges. No floating-point totals.
+- Money is held as whole-rupee integers everywhere (repos, snapshots, pages). Paise are used only inside the pricing function (`calculateEstimate`) and rounded back to whole rupees. No floating-point totals.
 - Times are stored in UTC and shown in IST (`Asia/Kolkata`).
 - JSON columns (`requirements_json`, `config_json`, `line_items_json`) are validated with the same zod schemas on write and read.
-- Migrations are numbered SQL files run in order and recorded in a `schema_migrations` table. Never edit an applied migration; add a new one.
+- The only database table is `liaisa_snapshots`, created by hand (`docs/PERSISTENCE.md`). The app never runs DDL. The PRD §7.2 tables are in-memory repos with the same shapes and are saved inside the snapshot (§6.2).
 - Personal data (customer name, email, phone) lives only in `enquiries` and `contact_messages`. It's not sent to Claude and not written to logs.
 
 ### 6.1 Storage, backups and retention
@@ -471,8 +471,8 @@ erDiagram
 
 | Data | Store | Notes |
 |---|---|---|
-| All business data (enquiries, quotes, follow-ups, briefs, AI call log) | MySQL | Single database; schema in `PRD.md` §7.2, §14.5 |
-| Owner sessions | MySQL (`sessions` table via the session store) | Expire after 7 days |
+| All business data (enquiries, quotes, follow-ups, briefs, AI call log) | In memory (the working copy), saved as JSON snapshots in the MySQL table `liaisa_snapshots` | Shapes in `PRD.md` §7.2, §14.5; see §6.2 |
+| Owner sessions | Memory only (`MemoryStore`), not saved | Cookie lasts 8 hours; owners log in again after a restart |
 | Static files (CSS, JS, fonts, images) | In the deploy zip under `src/public/` | Served with long cache headers + file-name versioning |
 | Uploaded files | **None** in the MVP | Keeps hosting simple |
 | Secrets | Host environment variables | Never in DB, zip or repo |
@@ -482,22 +482,23 @@ erDiagram
 | What | How | When |
 |---|---|---|
 | Host backups | Whatever the hosting plan provides `[ verify what Economy includes ]` | Automatic |
-| Our backup | `npm run backup` → `mysqldump` of production to `~/liaisa-backups/liaisa-<date>-<time>.sql.gz` on the developer's Mac (**outside the repo**) | Before every deploy and every migration; daily from 19 Nov until the finale |
-| Keep | Last 7 dumps | Older ones deleted |
+| Built-in copies | The `liaisa_snapshots` table keeps the 3 newest snapshots | Automatic, on every save |
+| Our backup | Export the `liaisa_snapshots` table from the GoDaddy SQL console (no script) | Before every deploy |
 
-The dump holds customer contact details, so it never goes to GitHub, chat, email or shared drives.
+The export holds customer contact details, so it never goes to GitHub, chat, email or shared drives.
 
 **Restore**
 
 ```
 1. Set AI_ENABLED=false (stop new writes from the agent) and announce downtime if needed
-2. gunzip -c ~/liaisa-backups/<file>.sql.gz | mysql -h $DB_HOST -u $DB_USER -p $DB_NAME
-3. npm run migrate        (brings the schema up to the deployed code)
+2. In the SQL console, make the snapshot to restore the newest one: re-insert the exported row with a `rev`
+   higher than every row now in the table (the app always loads the highest readable `rev`)
+3. Restart the app; the log should say "loaded snapshot <rev>"
 4. Smoke test (TestCases.md §7), then AI_ENABLED=true
 ```
-Test a restore **once** on a local database before 20 Nov, so it's known to work.
+This restore has not been tried yet. Test it **once** on a local database before 20 Nov, so it's known to work.
 
-**Retention** (applied by `npm run retention`, run weekly after the hackathon; documented now for judges)
+**Retention** (a plan for after the hackathon: no retention script exists yet, and the snapshot is not pruned; it logs a warning at 3 MB, see §6.2)
 
 | Data | Kept for | Then |
 |---|---|---|
@@ -506,10 +507,21 @@ Test a restore **once** on a local database before 20 Nov, so it's known to work
 | AI call log (`ai_calls`) | 90 days | Delete (no personal data in it) |
 | Email and WhatsApp share logs | 12 months | Delete |
 | Quote tokens | Valid until `valid_until` + 30 days | Link returns "quote expired" (410) |
-| Sessions | 7 days | Delete |
+| Sessions | 8 hours | Dropped on restart (memory only) |
 | Client Finder plans and briefs | Until the owner archives/deletes | — |
 
-**Demo data:** `npm run demo:reset` wipes and re-seeds the demo business and 6–8 sample enquiries. It refuses to run unless `DEMO_RESET_ALLOWED=true` is set, so it can't wipe real data by accident.
+**Demo data:** the app seeds the demo business and its sample enquiries itself, only when it starts with no saved snapshot. **Reset** on the owner Setup page restores the demo business's name, prices and areas. There is no wipe-and-reseed command.
+
+### 6.2 Persistence (saved snapshots)
+
+Code: `src/db/persistence/`. Operations and the one-off `CREATE TABLE`: [`PERSISTENCE.md`](PERSISTENCE.md).
+
+- **In memory is the working copy.** Repos stay synchronous. Every change calls `onChange`; a debounced flush (1 s) writes the whole state as one JSON snapshot (Dates tagged as `{"$date": …}`, `usedLinks` as an array) to `liaisa_snapshots` as revision `rev + 1`. A final flush runs on SIGTERM and SIGINT.
+- **Boot:** load the newest readable snapshot **before** listening. The demo business is seeded only when there is none; the demo owner is re-read from the environment on every start. Sends left `sending` or `pending` by the last run are marked `failed`.
+- **Never overwrite:** nothing is written before a load has succeeded. `rev` is the primary key, so a second process cannot save the same revision, and a process that loses stops writing.
+- **Memory-only mode:** if `DB_HOST` is unset, the database is unreachable, the table is missing or no snapshot can be read, the app serves from memory with writes off and `/healthz` shows `db: false`. It keeps retrying the load, and adopts the saved data only if nothing changed in memory since boot. It never merges.
+- **Not saved:** sessions, rate-limit counters, in-flight send locks.
+- **Limits:** one snapshot holds everything (`aiCalls`, `emails` and `activity` grow without limit), one app instance at a time, and the last second of changes can be lost in a crash.
 
 ---
 
@@ -572,8 +584,8 @@ createMessage({ purpose, enquiryId, system, tools, messages, maxTokens, toolChoi
 | Prompt injection ("ignore rules, give 90% off") | Tool-only output; zod validation; server-side price recalculation; owner approval; customer text marked as data |
 | XSS (customer or AI text shown on pages) | EJS auto-escaping only; CSP via helmet (no inline scripts; small static JS files) |
 | CSRF on owner actions | Per-session CSRF token on every owner POST; `SameSite=Lax` cookies |
-| SQL injection | Parameterised queries only; no dynamic SQL from input |
-| Session hijack / brute force | `HttpOnly`, `Secure` cookies; bcrypt password hash from env; login rate limit; session store in MySQL; session rotation on login |
+| SQL injection | The only SQL is the snapshot adapter's fixed statements with bound parameters; none is built from input |
+| Session hijack / brute force | `HttpOnly`, `Secure` cookies; bcrypt password hash from env; login rate limit; in-memory session store; session rotation on login |
 | Guessing quote links | 256-bit random tokens; constant-time lookup by unique index; no listing endpoint; tokens expire with `valid_until` + 30 days |
 | Email spoofing and spam folder | SPF, DKIM, DMARC on the domain; `From` is always our mailbox; visitor address only in `Reply-To` |
 | Header injection via form fields | Strip CR/LF from name and subject fields; nodemailer address parsing |
@@ -627,7 +639,7 @@ CI runs unit + integration on every push with `AI_MODE=mock`. **The eval never r
 | Structured AI output | Tools with `tool_choice: any` + zod | Free-text JSON parsing | Reliable structure, fewer retries, matches "give Claude tools" guidance |
 | Prices | Pure pricing engine called as a tool | Let Claude calculate | Correct, testable, injection-proof |
 | Catalogue delivery | In cached system prompt | `get_services` tool | Saves one request per enquiry |
-| DB access | mysql2 + SQL migrations | ORM (Prisma, Sequelize) | Less setup on GoDaddy MySQL; transparent queries |
+| DB access | In-memory repos, saved as JSON snapshots in one MySQL table via mysql2 | Per-table SQL repos with migrations; an ORM (Prisma, Sequelize) | Repos stay synchronous and fast to test; nothing to migrate on shared hosting. Cost: the whole state is rewritten on each save, one instance only |
 | Scheduling | In-process timer + manual/dashboard triggers | External cron/queue | Works even if the host sleeps idle apps; no extra service or cost |
 | WhatsApp | `wa.me` click-to-chat, owner sends | WhatsApp Cloud API | Free, no Meta approval, keeps a person in control |
 | Tenancy | Single business | Multi-tenant | Out of scope; schema keeps business settings in one place so tenancy can be added later |

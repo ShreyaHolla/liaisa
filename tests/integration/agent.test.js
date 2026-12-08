@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import request from 'supertest';
 import { setup, START, newest } from '../helpers/agentApp.js';
-import { scenarios, step, REQ_READY } from '../../src/ai/mockClient.js';
+import { scenarios, step } from '../../src/ai/mockClient.js';
+import { REQ_READY, SUNDAY, SATURDAY, dayMonth, label } from '../helpers/dates.js';
 import { calculateEstimate } from '../../src/services/pricing/calculateEstimate.js';
 import { DEMO_PRICING_CONFIG } from '../../src/seed.js';
 import { runTurn } from '../../src/services/agent/runTurn.js';
@@ -10,7 +11,7 @@ import { runTurn } from '../../src/services/agent/runTurn.js';
 const post = (app, body = START) => request(app).post('/b/mehfil-kitchen/api/enquiries').send(body);
 
 test('TC-AGT-01 ready on first turn: server-priced draft, no price shown, 2 requests', async () => {
-  const { app, repos, ai } = setup({ steps: scenarios.ready() });
+  const { app, repos, ai } = setup({ steps: scenarios.ready(REQ_READY) });
   const res = await post(app);
   assert.equal(res.status, 201);
   assert.equal(res.body.outcome, 'ready');
@@ -42,9 +43,9 @@ test('TC-AGT-02 needs_info: question shown, enquiry stays collecting, state save
 });
 
 test('TC-AGT-03 reply after needs_info resumes from saved state and ends awaiting_approval', async () => {
-  const { app, repos, ai } = setup({ steps: [scenarios.needs_info(), scenarios.ready()] });
+  const { app, repos, ai } = setup({ steps: [scenarios.needs_info(), scenarios.ready(REQ_READY)] });
   const first = await post(app);
-  const res = await request(app).post(`/b/mehfil-kitchen/api/enquiries/${first.body.publicId}/reply`).send({ answer: '13 Dec, Koramangala' });
+  const res = await request(app).post(`/b/mehfil-kitchen/api/enquiries/${first.body.publicId}/reply`).send({ answer: `${dayMonth(SUNDAY)}, Koramangala` });
   assert.equal(res.status, 200);
   assert.equal(res.body.outcome, 'ready');
   assert.equal(newest(repos).status, 'awaiting_approval');
@@ -52,7 +53,7 @@ test('TC-AGT-03 reply after needs_info resumes from saved state and ends awaitin
   const resumed = ai.calls[1].messages;
   assert.equal(resumed.length, 3);
   assert.match(resumed[1].content, /Which date/);
-  assert.match(resumed[2].content, /13 Dec, Koramangala/);
+  assert.ok(resumed[2].content.includes(`${dayMonth(SUNDAY)}, Koramangala`));
 });
 
 test('TC-AGT-04 out_of_scope: status set, friendly message, no estimate', async () => {
@@ -66,7 +67,7 @@ test('TC-AGT-04 out_of_scope: status set, friendly message, no estimate', async 
 });
 
 test('TC-AGT-05 invalid finish_intake once, then valid: one retry, success', async () => {
-  const { app, repos, ai } = setup({ steps: [scenarios.invalid_json(), scenarios.ready()] });
+  const { app, repos, ai } = setup({ steps: [scenarios.invalid_json(), scenarios.ready(REQ_READY)] });
   const res = await post(app);
   assert.equal(res.body.outcome, 'ready');
   assert.equal(ai.calls.length, 3);
@@ -83,7 +84,7 @@ test('TC-AGT-06 invalid twice: fallback form pre-filled with anything valid', as
 });
 
 test('TC-AGT-07 requests used reaches 4: no 5th call, fallback', async () => {
-  const { repos, ai, config } = setup({ steps: scenarios.ready() });
+  const { repos, ai, config } = setup({ steps: scenarios.ready(REQ_READY) });
   const e = repos.enquiries.create({
     customerName: 'T', customerEmail: 'a@example.test', preferredChannel: 'email', rawText: 'x', status: 'collecting', aiRequestsUsed: 3,
   });
@@ -104,7 +105,7 @@ test('TC-AGT-08 a third question is never asked: max 2, then fallback', async ()
 });
 
 test('TC-AGT-09 API error: one retry then success; two errors then fallback, owner still sees it', async () => {
-  const a = setup({ steps: [scenarios.api_error(), scenarios.ready()] });
+  const a = setup({ steps: [scenarios.api_error(), scenarios.ready(REQ_READY)] });
   assert.equal((await post(a.app)).body.outcome, 'ready');
 
   const b = setup({ steps: [scenarios.api_error(), scenarios.api_error()] });
@@ -127,17 +128,17 @@ test('TC-AGT-10 model claims a wrong total: saved estimate uses the server total
 });
 
 test('TC-AGT-11 prompt has the text in <customer_message> and no name, email or phone', async () => {
-  const { app, ai } = setup({ steps: scenarios.ready() });
+  const { app, ai } = setup({ steps: scenarios.ready(REQ_READY) });
   await post(app, { ...START, channel: 'whatsapp', phone: '98450 12345' });
   const sent = JSON.stringify(ai.calls[0]);
-  assert.match(sent, /<customer_message>Veg lunch for 40 people on 13 Dec in Koramangala<\/customer_message>/);
+  assert.ok(sent.includes(`<customer_message>Veg lunch for 40 people on ${dayMonth(SUNDAY)} in Koramangala</customer_message>`));
   for (const secret of ['Priya', 'Nair', 'priya@example.test', '98450', '9845012345', '919845012345']) {
     assert.ok(!sent.includes(secret), `prompt leaks ${secret}`);
   }
 });
 
 test('TC-AGT-12 description over 1,000 chars: 400 before any Claude call', async () => {
-  const { app, ai } = setup({ steps: scenarios.ready() });
+  const { app, ai } = setup({ steps: scenarios.ready(REQ_READY) });
   const res = await post(app, { ...START, description: 'a'.repeat(1001) });
   assert.equal(res.status, 400);
   assert.equal(res.body.error.code, 'validation_error');
@@ -146,7 +147,7 @@ test('TC-AGT-12 description over 1,000 chars: 400 before any Claude call', async
 });
 
 test('TC-AGT-13 channel needs its contact detail', async () => {
-  const { app, ai, repos } = setup({ steps: scenarios.ready() });
+  const { app, ai, repos } = setup({ steps: scenarios.ready(REQ_READY) });
   const before = repos.enquiries.list().length;
   const noEmail = await post(app, { name: 'A', channel: 'email', description: START.description });
   assert.equal(noEmail.status, 400);
@@ -172,7 +173,7 @@ test('TC-AGT-15 requests_used is incremented before the call', async () => {
 });
 
 test('form-encoded post from the page without JS renders HTML and never shows a price', async () => {
-  const { app } = setup({ steps: scenarios.ready() });
+  const { app } = setup({ steps: scenarios.ready(REQ_READY) });
   const res = await request(app).post('/b/mehfil-kitchen/api/enquiries').set('Accept', 'text/html').type('form').send(START);
   assert.equal(res.status, 201);
   assert.match(res.text, /Thanks, Priya\. Your enquiry is with Mehfil Kitchen\./);
@@ -200,11 +201,11 @@ test('auto mock (dev default) handles a complete message end to end', async () =
 const lastUser = (ai, n) => ai.calls[n].messages.filter((m) => m.role === 'user').at(-1).content;
 
 test('M6b merge across turns: turn 2 keeps turn 1 details, snaps the area, and the prompt carries known/missing', async () => {
-  const partial = { event_date: '2026-12-13', location: 'Kormangala' };
+  const partial = { event_date: SUNDAY, location: 'Kormangala' };
   const turn2 = [step.calc(REQ_READY), step.finish({ status: 'ready', requirements: partial, missing_fields: [], summary_for_owner: 'Veg buffet for 40.' })];
   const { app, repos, ai } = setup({ steps: [scenarios.needs_info(), turn2] });
   const first = await post(app);
-  const res = await request(app).post(`/b/mehfil-kitchen/api/enquiries/${first.body.publicId}/reply`).send({ answer: '13 Dec, Kormangala' });
+  const res = await request(app).post(`/b/mehfil-kitchen/api/enquiries/${first.body.publicId}/reply`).send({ answer: `${dayMonth(SUNDAY)}, Kormangala` });
   assert.equal(res.body.outcome, 'ready');
   const e = newest(repos);
   assert.equal(e.requirementsJson.service_id, 'veg_buffet');
@@ -219,26 +220,26 @@ test('M6b merge across turns: turn 2 keeps turn 1 details, snaps the area, and t
 });
 
 test('M6b the prompt shows dates as "Sat 5 Dec" and the done page does too', async () => {
-  const { app } = setup({ steps: [scenarios.needs_info(), scenarios.ready()] });
+  const { app } = setup({ steps: [scenarios.needs_info(), scenarios.ready(REQ_READY)] });
   const first = await post(app);
   const withDate = step.finish({
-    status: 'needs_info', requirements: { service_id: 'veg_buffet', quantity: 40, event_date: '2026-12-05' },
-    missing_fields: ['location'], question_to_customer: 'Veg buffet for 40 on Sat 5 Dec, lovely! Which area?', summary_for_owner: 'Area needed.',
+    status: 'needs_info', requirements: { service_id: 'veg_buffet', quantity: 40, event_date: SATURDAY },
+    missing_fields: ['location'], question_to_customer: `Veg buffet for 40 on ${label(SATURDAY)}, lovely! Which area?`, summary_for_owner: 'Area needed.',
   });
-  const b = setup({ steps: [withDate, scenarios.ready()] });
+  const b = setup({ steps: [withDate, scenarios.ready(REQ_READY)] });
   const f = await post(b.app);
   await request(b.app).post(`/b/mehfil-kitchen/api/enquiries/${f.body.publicId}/reply`).send({ answer: 'Koramangala' });
-  assert.match(lastUser(b.ai, 1), /"event_date_display":"Sat 5 Dec"/);
+  assert.ok(lastUser(b.ai, 1).includes(`"event_date_display":"${label(SATURDAY)}"`));
 
-  const html = await request(app).post(`/b/mehfil-kitchen/api/enquiries/${first.body.publicId}/reply`).set('Accept', 'text/html').type('form').send({ answer: '13 Dec' });
-  assert.match(html.text, /Veg buffet · 40 guests · Sun 13 Dec · Koramangala/);
+  const html = await request(app).post(`/b/mehfil-kitchen/api/enquiries/${first.body.publicId}/reply`).set('Accept', 'text/html').type('form').send({ answer: dayMonth(SUNDAY) });
+  assert.ok(html.text.includes(`Veg buffet · 40 guests · ${label(SUNDAY)} · Koramangala`));
 });
 
 test('M6b needs_info when nothing is missing is invalid: one retry, then it can finish', async () => {
   const allKnown = step.finish({
     status: 'needs_info', requirements: REQ_READY, missing_fields: ['event_date'], question_to_customer: 'Which date?', summary_for_owner: 'x',
   });
-  const { app, ai, repos } = setup({ steps: [allKnown, scenarios.ready()] });
+  const { app, ai, repos } = setup({ steps: [allKnown, scenarios.ready(REQ_READY)] });
   const res = await post(app);
   assert.equal(res.body.outcome, 'ready');
   assert.equal(ai.calls.length, 3);

@@ -102,11 +102,11 @@ async function signup(app, body, { agent } = {}) {
 }
 const GOOD = { businessName: 'Chai Point', ownerName: 'Asha Rao', email: 'asha@chai.example', password: 'a long password', city: 'Mysuru' };
 
-test('signup page: says data may reset, has a honeypot, and the landing page links to it', async () => {
+test('signup page: says data may be cleared, has a honeypot, and the landing page links to it', async () => {
   const ctx = setupOwner();
   const page = await request(ctx.app).get('/signup');
   assert.equal(page.status, 200);
-  assert.match(page.text, /Demo environment: data may reset\./);
+  assert.match(page.text, /Demo environment: data may be cleared at any time\./);
   assert.match(page.text, /name="website"/);
   const home = await request(ctx.app).get('/');
   assert.match(home.text, /href="\/b\/mehfil-kitchen\/enquire"[^>]*>Try the demo enquiry/);

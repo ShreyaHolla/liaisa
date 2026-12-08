@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import request from 'supertest';
+import { SUNDAY } from '../helpers/dates.js';
 import { setupOwner, login, byName, estimateOf, makeEnquiry, MAIL_FROM, OWNER_EMAIL } from '../helpers/ownerApp.js';
 import { approveAndSend, sendQuoteEmail } from '../../src/services/quotes/approval.js';
 import { calculateEstimate } from '../../src/services/pricing/calculateEstimate.js';
@@ -223,7 +224,7 @@ test('email off (MAIL_ENABLED=false): approving skips sending and the page offer
 });
 
 test('owner notice: an enquiry that becomes ready emails the owner; nothing is sent when mail is off', async () => {
-  const FULL = { service_id: 'veg_buffet', quantity: 40, event_date: '2026-12-13', location: 'Koramangala' };
+  const FULL = { service_id: 'veg_buffet', quantity: 40, event_date: SUNDAY, location: 'Koramangala' };
   for (const mail of ['fake', 'off']) {
     const ctx = setupOwner({ mail });
     const e = ctx.repos.enquiries.create({ customerName: 'Tara Sen', customerEmail: 't@example.test', preferredChannel: 'email', rawText: 'Veg lunch for 40', status: 'collecting' });
@@ -242,7 +243,7 @@ test('owner notice: an enquiry that becomes ready emails the owner; nothing is s
 test('owner notice failing never breaks the customer request', async () => {
   const ctx = setupOwner({ mail: 'fail' });
   const e = ctx.repos.enquiries.create({ customerName: 'Tara Sen', customerEmail: 't@example.test', preferredChannel: 'email', rawText: 'Veg lunch for 40', status: 'collecting' });
-  const res = await request(ctx.app).post(`/b/mehfil-kitchen/api/enquiries/${e.publicId}/form`).send({ service_id: 'veg_buffet', quantity: 40, event_date: '2026-12-13', location: 'Koramangala' });
+  const res = await request(ctx.app).post(`/b/mehfil-kitchen/api/enquiries/${e.publicId}/form`).send({ service_id: 'veg_buffet', quantity: 40, event_date: SUNDAY, location: 'Koramangala' });
   assert.equal(res.status, 200);
   assert.equal(res.body.outcome, 'ready');
 });

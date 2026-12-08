@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import request from 'supertest';
 import { setup, START, newest } from '../helpers/agentApp.js';
 import { scenarios } from '../../src/ai/mockClient.js';
+import { REQ_READY, SUNDAY } from '../helpers/dates.js';
 import { dailyCallCount } from '../../src/services/agent/guards.js';
 
 const post = (app, body = START) => request(app).post('/b/mehfil-kitchen/api/enquiries').send(body);
-const FULL = { service_id: 'veg_buffet', quantity: 40, event_date: '2026-12-13', location: 'Koramangala' };
+const FULL = { service_id: 'veg_buffet', quantity: 40, event_date: SUNDAY, location: 'Koramangala' };
 
 test('TC-FBK-01 AI_ENABLED=false: no Claude call, structured form shown', async () => {
-  const { app, ai } = setup({ env: { AI_ENABLED: 'false' }, steps: scenarios.ready() });
+  const { app, ai } = setup({ env: { AI_ENABLED: 'false' }, steps: scenarios.ready(REQ_READY) });
   const res = await post(app);
   assert.equal(res.status, 201);
   assert.equal(res.body.outcome, 'fallback');
@@ -48,7 +49,7 @@ test('TC-FBK-03 fallback form missing location: needs_owner, no estimate, owner 
 test('TC-FBK-04 daily cap reached: fallback form, no Claude call', async () => {
   const probe = setup();
   const used = dailyCallCount(probe.repos, new Date());
-  const { app, ai } = setup({ env: { AI_DAILY_REQUEST_CAP: String(used) }, steps: scenarios.ready() });
+  const { app, ai } = setup({ env: { AI_DAILY_REQUEST_CAP: String(used) }, steps: scenarios.ready(REQ_READY) });
   const res = await post(app);
   assert.equal(res.body.outcome, 'fallback');
   assert.equal(ai.calls.length, 0);

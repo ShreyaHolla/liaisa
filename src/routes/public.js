@@ -13,7 +13,7 @@ const CONTACT_NOTICES = {
   limit: { tone: 'error', text: "You've sent a few messages in a row. Try again in an hour." },
 };
 
-export function publicRoutes() {
+export function publicRoutes(config, health = { db: () => false }) {
   const router = Router();
 
   router.get('/', (req, res) => {
@@ -22,9 +22,9 @@ export function publicRoutes() {
     res.render('pages/home', { contactNotice });
   });
 
-  // No DB until M4, so db is always false for now. Always 200 (see openapi.yaml).
+  // `db` is true while saved data is being written to MySQL (false when memory-only). Always 200 (see openapi.yaml).
   router.get('/healthz', (req, res) => {
-    res.json({ ok: true, db: false, version });
+    res.json({ ok: true, db: Boolean(health.db()), version });
   });
 
   return router;
