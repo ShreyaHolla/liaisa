@@ -179,3 +179,19 @@ test('production warning names both forms of the hash when the owner area is off
   const c = loadConfig({ NODE_ENV: 'production' });
   assert.match(c.warnings.join(' '), /OWNER_PASSWORD_HASH_B64 or OWNER_PASSWORD_HASH, and SESSION_SECRET/);
 });
+
+test('DB_*: none set means memory-only; DB_HOST needs user, password and name', () => {
+  assert.equal(loadConfig({ NODE_ENV: 'test' }).db, null);
+  assert.throws(() => loadConfig({ NODE_ENV: 'test', DB_HOST: 'h' }), /DB_USER[\s\S]*DB_PASSWORD[\s\S]*DB_NAME/);
+  const c = loadConfig({ NODE_ENV: 'test', DB_HOST: 'h', DB_USER: 'u', DB_PASSWORD: 'p', DB_NAME: 'n' });
+  assert.deepEqual(c.db, { host: 'h', port: 3306, user: 'u', password: 'p', name: 'n', table: 'liaisa_snapshots', ssl: 'off', allowPublicKey: false });
+});
+
+test('DB_SSL and DB_ALLOW_PUBLIC_KEY: off by default, accepted values only', () => {
+  const base = { NODE_ENV: 'test', DB_HOST: 'h', DB_USER: 'u', DB_PASSWORD: 'p', DB_NAME: 'n' };
+  assert.equal(loadConfig({ ...base, DB_SSL: 'no-verify' }).db.ssl, 'no-verify');
+  assert.equal(loadConfig({ ...base, DB_SSL: 'require' }).db.ssl, 'require');
+  assert.equal(loadConfig({ ...base, DB_ALLOW_PUBLIC_KEY: 'true' }).db.allowPublicKey, true);
+  assert.equal(loadConfig({ ...base, DB_SSL: '', DB_ALLOW_PUBLIC_KEY: '' }).db.ssl, 'off');
+  assert.throws(() => loadConfig({ ...base, DB_SSL: 'maybe' }), /DB_SSL/);
+});

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import request from 'supertest';
 import { setupOwner, login } from '../helpers/ownerApp.js';
+import { TUESDAY } from '../helpers/dates.js';
 import { DEMO_PRICING_CONFIG } from '../../src/seed.js';
 
 // A full, valid form body (what the browser posts), with the demo rows spelled out.
@@ -126,7 +127,7 @@ test('a new quote uses the edited prices; a quote made before the edit keeps its
   assert.equal(edit.body.total, oldTotal);
   // A brand new enquiry is priced with the edited config.
   const e = ctx.repos.enquiries.create({ customerName: 'Tara', customerEmail: 't@example.test', preferredChannel: 'email', rawText: 'x', status: 'collecting' });
-  const done = await request(ctx.app).post(`/b/mehfil-kitchen/api/enquiries/${e.publicId}/form`).send({ service_id: 'veg_buffet', quantity: 40, event_date: '2026-12-15', location: 'Hebbal' });
+  const done = await request(ctx.app).post(`/b/mehfil-kitchen/api/enquiries/${e.publicId}/form`).send({ service_id: 'veg_buffet', quantity: 40, event_date: TUESDAY, location: 'Hebbal' });
   assert.equal(done.body.outcome, 'ready');
   const est = ctx.repos.estimates.listByEnquiry(e.id)[0];
   // 40 x 520 = 20,800 + 800 travel = 21,600; tax 18% = 3,888

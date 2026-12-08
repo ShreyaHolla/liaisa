@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import request from 'supertest';
+import { TUESDAY, SEEDED, label } from '../helpers/dates.js';
 import { setupOwner, login, byName, estimateOf, makeEnquiry, OWNER_EMAIL } from '../helpers/ownerApp.js';
 import { signLink, verifyLink, LINK_HOURS } from '../../src/services/quotes/oneTap.js';
 
@@ -21,7 +22,7 @@ async function ready(ctx, { name = 'Tara Sen', channel = 'email', quantity = 40,
     customerName: name, customerEmail: channel === 'email' ? `${name.split(' ')[0].toLowerCase()}@example.test` : null,
     customerPhone: channel === 'whatsapp' ? '919845012345' : null, preferredChannel: channel, rawText: 'Veg lunch', status: 'collecting',
   });
-  await request(ctx.app).post(`/b/mehfil-kitchen/api/enquiries/${e.publicId}/form`).send({ service_id: 'veg_buffet', quantity, event_date: '2026-12-15', location });
+  await request(ctx.app).post(`/b/mehfil-kitchen/api/enquiries/${e.publicId}/form`).send({ service_id: 'veg_buffet', quantity, event_date: TUESDAY, location });
   await tick();
   return ctx.repos.enquiries.get(e.id);
 }
@@ -36,7 +37,7 @@ test('Approvals inbox: a card per item with customer, service, quantity, date, t
   const page = await ctx.o.get('/owner');
   assert.equal((page.text.match(/data-approval/g) ?? []).length, 2);
   const kavita = page.text.slice(page.text.indexOf('<h3 class="approval__name">Kavita Reddy'), page.text.indexOf('<h3 class="approval__name">Arjun Mehta'));
-  for (const text of ['Veg buffet', '60 guests', 'Sat 12 Dec', '₹36,729', 'No warnings', 'Approve</button>', 'Decline</button>', 'Edit or see details']) assert.ok(kavita.includes(text), text);
+  for (const text of ['Veg buffet', '60 guests', label(SEEDED.kavita), '₹36,729', 'No warnings', 'Approve</button>', 'Decline</button>', 'Edit or see details']) assert.ok(kavita.includes(text), text);
   const arjun = page.text.slice(page.text.indexOf('<h3 class="approval__name">Arjun Mehta'));
   assert.match(arjun, /<li class="chip tone-needs"><span aria-hidden="true">⚠<\/span> Fewer guests \(15\) than this service’s minimum \(20\)\.<\/li>/, 'a warning is text, not only colour');
   assert.match(arjun, /Needs your review/);

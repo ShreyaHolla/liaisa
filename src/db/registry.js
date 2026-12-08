@@ -1,5 +1,5 @@
-// The platform's in-memory tables: businesses, owners and one repo set per business. Data resets on restart
-// (the signup page says so). MySQL replaces this later; the method names are the contract.
+// The platform's tables: businesses, owners and one repo set per business. The working copy is in memory and the
+// API is synchronous; `snapshot()` / `restore()` and `onChange` connect it to src/db/persistence.
 import { createRepos, DEMO_SLUG } from './repos/index.js';
 import { seed } from '../seed.js';
 import { STARTER_PRICING, starterSettings } from '../services/setup/starter.js';
@@ -22,7 +22,8 @@ export function slugify(name) {
   return s || 'business';
 }
 
-export function createRegistry({ maxBusinesses = 50 } = {}) {
+export function createRegistry({ maxBusinesses = 50, onChange = null } = {}) {
+  const changed = () => onChange?.();
   const repoSets = new Map(); // businessId -> repos
   const owners = []; // { id, businessId, email, name, passwordHash }
   const counters = new Map();
@@ -64,15 +65,17 @@ export function createRegistry({ maxBusinesses = 50 } = {}) {
       owners.push(owner);
       const repos = repoSets.get(businessId);
       if (repos && !repos.business.ownerEmail) repos.business.ownerEmail = owner.email;
+      changed();
       return owner;
     },
 
     /** Register a business and its (empty) repo set. */
     addBusiness({ slug, isDemo = false, limits = null }) {
       if (repoSets.size >= maxBusinesses) throw new SignupError('business_cap', 'We are at capacity for this demo right now. Please try again later.');
-      const repos = createRepos({ id: nextBusinessId, slug, isDemo, limits }, { seq, global });
+      const repos = createRepos({ id: nextBusinessId, slug, isDemo, limits }, { seq, global, onChange });
       nextBusinessId += 1;
       repoSets.set(repos.business.id, repos);
+      changed();
       return repos;
     },
 
@@ -84,19 +87,70 @@ export function createRegistry({ maxBusinesses = 50 } = {}) {
       return repos;
     },
 
-    /** The demo business with its seed data. Its owner comes from OWNER_EMAIL and the existing hash (never logged). */
+    /**
+     * The demo business with its seed data. Its owner comes from OWNER_EMAIL and the existing hash (never logged).
+     * Safe to call after a snapshot was loaded: the demo business is seeded only when it does not exist yet, and the
+     * demo owner is updated in place from the environment, so a changed password or email takes effect at once.
+     */
     addDemo(config, { now = new Date(), repos: given = null } = {}) {
       // `given`: repos already built and seeded by the caller (tests); otherwise create and seed them here.
       let repos = given;
       if (repos) api.adopt(repos);
       else {
-        repos = api.addBusiness({ slug: DEMO_SLUG, isDemo: true });
-        seed(repos, { now });
+        repos = api.bySlug(DEMO_SLUG);
+        if (!repos) {
+          repos = api.addBusiness({ slug: DEMO_SLUG, isDemo: true });
+          seed(repos, { now });
+        }
       }
       if (config.ownerEnabled && config.ownerPasswordHash) {
-        api.addOwner({ businessId: repos.business.id, email: config.ownerEmail ?? DEMO_OWNER_EMAIL, name: 'Owner', passwordHash: config.ownerPasswordHash });
+        const email = normaliseEmail(config.ownerEmail ?? DEMO_OWNER_EMAIL);
+        const existing = owners.find((o) => o.businessId === repos.business.id);
+        if (!existing) api.addOwner({ businessId: repos.business.id, email, name: 'Owner', passwordHash: config.ownerPasswordHash });
+        else if (existing.email !== email || existing.passwordHash !== config.ownerPasswordHash) {
+          existing.email = email;
+          existing.passwordHash = config.ownerPasswordHash;
+          repos.business.ownerEmail = email;
+          changed();
+        }
       }
       return repos;
+    },
+
+    /** Everything that must survive a restart, as plain data (Dates stay Dates; the codec tags them). */
+    snapshot() {
+      return {
+        nextBusinessId,
+        nextOwnerId,
+        counters: Object.fromEntries([...counters].map(([name, c]) => [name, c.n])),
+        owners: owners.map((o) => ({ ...o })),
+        businesses: [...repoSets.values()].map((r) => {
+          const { id, slug, isDemo, ownerEmail, limits } = r.business;
+          return { meta: { id, slug, isDemo, ownerEmail, limits }, ...r.snapshot() };
+        }),
+      };
+    },
+
+    /**
+     * Load a snapshot into this registry. Repo sets that already exist (same id) are refilled in place, because
+     * routes hold on to them; the others are created. Never calls onChange: loading is not a change.
+     */
+    restore(data) {
+      nextBusinessId = data.nextBusinessId ?? 1;
+      nextOwnerId = data.nextOwnerId ?? 1;
+      counters.clear();
+      for (const [name, n] of Object.entries(data.counters ?? {})) seq(name).n = n;
+      owners.length = 0;
+      owners.push(...(data.owners ?? []));
+      for (const b of data.businesses ?? []) {
+        let repos = repoSets.get(b.meta.id);
+        if (repos) Object.assign(repos.business, b.meta);
+        else {
+          repos = createRepos(b.meta, { seq, global, onChange });
+          repoSets.set(repos.business.id, repos);
+        }
+        repos.restore(b);
+      }
     },
 
     /**

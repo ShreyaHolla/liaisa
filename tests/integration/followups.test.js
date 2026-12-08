@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import request from 'supertest';
 import { setupOwner, login, byName } from '../helpers/ownerApp.js';
+import { SEEDED, label } from '../helpers/dates.js';
 
 /** Seeded app with follow-ups due straight away (the demo setting). Rohan: email, Fatima: WhatsApp + 1 reminder sent. */
 async function demo(opts = {}) {
@@ -56,7 +57,7 @@ test('the Follow up panel shows a drafted reminder: name, service, date, quote l
   assert.match(page.text, /<h2 id="fu-h">Follow up<\/h2>/);
   assert.match(page.text, /This is reminder 1 of 2, by email\./);
   const token = ctx.repos.estimates.listByEnquiry(ctx.rohan.id)[0].quoteToken;
-  assert.match(page.text, /Hi Rohan, just checking in on your non-veg buffet quote from Mehfil Kitchen for Wed 16 Dec\./);
+  assert.ok(page.text.includes(`Hi Rohan, just checking in on your non-veg buffet quote from Mehfil Kitchen for ${label(SEEDED.rohan)}.`));
   assert.ok(page.text.includes(`https://liaisa.co.in/b/mehfil-kitchen/q/${token}`));
   assert.match(page.text, /Send reminder/);
   assert.match(page.text, /Mark as done/);
@@ -75,7 +76,7 @@ test('Send reminder by email: sent through the mail service, recorded in Activit
   const mail = ctx.mailer.sent.at(-1);
   assert.equal(mail.to, 'rohan@example.test');
   assert.equal(mail.from, '"Mehfil Kitchen via Liaisa" <hello@liaisa.co.in>');
-  assert.equal(mail.subject, 'Still planning your Wed 16 Dec event?');
+  assert.equal(mail.subject, `Still planning your ${label(SEEDED.rohan)} event?`);
   const page = await ctx.o.get(res.headers.location);
   assert.match(page.text, /<p class="banner tone-done" role="status">Reminder sent<\/p>/);
   assert.match(page.text, /<li>Reminder 1 sent by email · just now<\/li>/);
@@ -110,7 +111,7 @@ test('WhatsApp customers: the button opens wa.me with the message filled in; not
   assert.equal(res.status, 302);
   assert.match(res.headers.location, /^https:\/\/wa\.me\/919800000005\?text=Hi%20Fatima%2C/);
   const text = decodeURIComponent(res.headers.location.split('?text=')[1]);
-  assert.match(text, /^Hi Fatima, just checking in on your non-veg buffet quote from Mehfil Kitchen for Sat 5 Dec\. It’s valid until /);
+  assert.ok(text.startsWith(`Hi Fatima, just checking in on your non-veg buffet quote from Mehfil Kitchen for ${label(SEEDED.fatima)}. It’s valid until `));
   assert.ok(text.includes('https://liaisa.co.in/b/mehfil-kitchen/q/'));
   assert.equal(ctx.mailer.sent.length, before);
   const share = ctx.repos.whatsappShares.listByEnquiry(ctx.fatima.id).find((s) => s.type === 'followup');

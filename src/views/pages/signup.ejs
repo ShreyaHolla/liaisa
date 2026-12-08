@@ -7,7 +7,7 @@
   <%- include('../partials/site-bar', { brand: 'Liaisa', logo: true, links: false }) %>
   <main class="container container--narrow">
     <h1>Sign up your business</h1>
-    <p class="banner tone-done" role="note">Demo environment: data may reset.</p>
+    <p class="banner tone-done" role="note">Demo environment: data may be cleared at any time.</p>
     <% if (notice) { %><p class="banner tone-problem" role="alert"><%= notice %></p><% } %>
     <form method="post" action="/signup" class="card" novalidate>
       <p class="tag-row"><span class="tag">Form</span> You fill this in.</p>

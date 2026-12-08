@@ -1,7 +1,8 @@
 // Startup seed (PRD §0, DESIGN §9): demo business, approved pricing config, sample enquiries.
-// All in memory; it runs again on every restart. Makes no Claude call.
+// Runs only when no saved data was loaded (first start, or memory-only mode). Makes no Claude call.
 import { randomBytes } from 'node:crypto';
 import { createEstimate } from './services/estimates/createEstimate.js';
+import { formatDate } from './util/formatDate.js';
 
 /** PRD §7.1: illustrative demo data, not real prices. */
 export const DEMO_PRICING_CONFIG = {
@@ -40,8 +41,25 @@ export const DEMO_BUSINESS = {
 const HOUR = 3600 * 1000;
 const DAY = 24 * HOUR;
 
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const longDay = (iso) => `${Number(iso.slice(8))} ${MONTHS[Number(iso.slice(5, 7)) - 1]}`; // "12 December"
+
+/**
+ * Event dates for the sample enquiries, worked out from `now` so they are always still ahead (the app refuses past
+ * dates). They keep one fixed spacing, anchored on a Saturday: the first (`neha`) is the next Saturday after today in
+ * India, and the others follow at +7 (Sat), +11 (Wed), +14 (Sat), +18 (Wed) and +22 (Sun) days. So Kavita's and
+ * Fatima's dates are weekends (weekend surcharge) and Arjun's and Rohan's are weekdays, whatever day it is.
+ */
+export function seedEventDates(now = new Date()) {
+  const ist = new Date(now.getTime() + 5.5 * HOUR);
+  const d = new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate() + 1));
+  while (d.getUTCDay() !== 6) d.setUTCDate(d.getUTCDate() + 1);
+  const at = (plus) => new Date(d.getTime() + plus * DAY).toISOString().slice(0, 10);
+  return { neha: at(0), fatima: at(7), arjun: at(11), kavita: at(14), rohan: at(18), sanjay: at(22) };
+}
+
 // hoursAgo = when the enquiry arrived. Phones and emails use reserved test values.
-const SAMPLES = [
+const samples = (when) => [
   {
     name: 'Priya Nair', channel: 'whatsapp', phone: '+919800000001', status: 'collecting', hoursAgo: 1,
     text: 'Hi, we are planning a housewarming for about 40 people. Veg food please. Do you do buffets?',
@@ -50,44 +68,44 @@ const SAMPLES = [
   },
   {
     name: 'Arjun Mehta', channel: 'email', status: 'needs_owner', source: 'form', hoursAgo: 5,
-    text: 'Office lunch for 15 people on 2026-12-09 in Koramangala, non-veg.',
-    req: { service_id: 'nonveg_buffet', quantity: 15, event_date: '2026-12-09', location: 'Koramangala' },
+    text: `Office lunch for 15 people on ${when.arjun} in Koramangala, non-veg.`,
+    req: { service_id: 'nonveg_buffet', quantity: 15, event_date: when.arjun, location: 'Koramangala' },
     summary: 'Small order (15 guests) is below the 20-guest minimum. Needs your review.',
     estimate: true,
   },
   {
     name: 'Kavita Reddy', channel: 'email', status: 'awaiting_approval', hoursAgo: 8,
-    text: "My daughter's engagement on 12 December in Indiranagar. 60 guests, veg buffet and a dessert counter.",
-    req: { service_id: 'veg_buffet', quantity: 60, event_date: '2026-12-12', location: 'Indiranagar', addon_ids: ['dessert'] },
-    summary: 'Veg buffet for 60 on Sat 12 Dec in Indiranagar, plus dessert counter.',
+    text: `My daughter's engagement on ${longDay(when.kavita)} in Indiranagar. 60 guests, veg buffet and a dessert counter.`,
+    req: { service_id: 'veg_buffet', quantity: 60, event_date: when.kavita, location: 'Indiranagar', addon_ids: ['dessert'] },
+    summary: `Veg buffet for 60 on ${formatDate(when.kavita)} in Indiranagar, plus dessert counter.`,
     estimate: true,
   },
   {
     name: 'Rohan Iyer', channel: 'email', status: 'quoted', hoursAgo: 30,
-    text: 'Need non-veg catering for a team dinner, 80 people, 16 December, Koramangala. Serving staff too.',
-    req: { service_id: 'nonveg_buffet', quantity: 80, event_date: '2026-12-16', location: 'Koramangala', addon_ids: ['staff'] },
-    summary: 'Non-veg buffet for 80 on Wed 16 Dec in Koramangala, with serving staff.',
+    text: `Need non-veg catering for a team dinner, 80 people, ${longDay(when.rohan)}, Koramangala. Serving staff too.`,
+    req: { service_id: 'nonveg_buffet', quantity: 80, event_date: when.rohan, location: 'Koramangala', addon_ids: ['staff'] },
+    summary: `Non-veg buffet for 80 on ${formatDate(when.rohan)} in Koramangala, with serving staff.`,
     estimate: 'sent', emailAgo: 28,
   },
   {
     name: 'Fatima Sheikh', channel: 'whatsapp', phone: '+919800000005', status: 'followed_up', hoursAgo: 96,
-    text: 'Birthday party in Whitefield on 5 December, 50 guests, non-veg.',
-    req: { service_id: 'nonveg_buffet', quantity: 50, event_date: '2026-12-05', location: 'Whitefield' },
-    summary: 'Non-veg buffet for 50 on Sat 5 Dec in Whitefield.',
+    text: `Birthday party in Whitefield on ${longDay(when.fatima)}, 50 guests, non-veg.`,
+    req: { service_id: 'nonveg_buffet', quantity: 50, event_date: when.fatima, location: 'Whitefield' },
+    summary: `Non-veg buffet for 50 on ${formatDate(when.fatima)} in Whitefield.`,
     estimate: 'sent', emailAgo: 90, followup: 'sent',
   },
   {
     name: 'Sanjay Kulkarni', channel: 'email', status: 'won', hoursAgo: 150,
-    text: 'Anniversary lunch on 20 December in Indiranagar for 120 guests. Veg, with dessert and serving staff.',
-    req: { service_id: 'veg_buffet', quantity: 120, event_date: '2026-12-20', location: 'Indiranagar', addon_ids: ['dessert', 'staff'] },
-    summary: 'Veg buffet for 120 on Sun 20 Dec in Indiranagar, with dessert and staff.',
+    text: `Anniversary lunch on ${longDay(when.sanjay)} in Indiranagar for 120 guests. Veg, with dessert and serving staff.`,
+    req: { service_id: 'veg_buffet', quantity: 120, event_date: when.sanjay, location: 'Indiranagar', addon_ids: ['dessert', 'staff'] },
+    summary: `Veg buffet for 120 on ${formatDate(when.sanjay)} in Indiranagar, with dessert and staff.`,
     estimate: 'sent', emailAgo: 146, response: { type: 'accept', message: 'Looks good, please go ahead.' },
   },
   {
     name: 'Neha Banerjee', channel: 'email', status: 'lost', hoursAgo: 280,
-    text: 'Looking for non-veg catering, 30 guests, 28 November, Whitefield.',
-    req: { service_id: 'nonveg_buffet', quantity: 30, event_date: '2026-11-28', location: 'Whitefield' },
-    summary: 'Non-veg buffet for 30 on Sat 28 Nov in Whitefield. No reply after two reminders.',
+    text: `Looking for non-veg catering, 30 guests, ${longDay(when.neha)}, Whitefield.`,
+    req: { service_id: 'nonveg_buffet', quantity: 30, event_date: when.neha, location: 'Whitefield' },
+    summary: `Non-veg buffet for 30 on ${formatDate(when.neha)} in Whitefield. No reply after two reminders.`,
     estimate: 'sent', emailAgo: 276, followup: 'sent',
   },
 ];
@@ -105,7 +123,8 @@ export function seed(repos, { now = new Date() } = {}) {
   });
   repos.pricingConfigs.publish(DEMO_PRICING_CONFIG, now);
 
-  for (const s of SAMPLES) {
+  const sampleList = samples(seedEventDates(now));
+  for (const s of sampleList) {
     const at = (hoursAgo) => new Date(now.getTime() - hoursAgo * HOUR);
     const e = repos.enquiries.create(
       {
@@ -163,5 +182,5 @@ export function seed(repos, { now = new Date() } = {}) {
     if (s.response) repos.customerResponses.create({ enquiryId: e.id, ...s.response }, at(s.emailAgo - 20));
   }
 
-  return { enquiries: SAMPLES.length };
+  return { enquiries: sampleList.length };
 }

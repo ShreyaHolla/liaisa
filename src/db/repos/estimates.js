@@ -1,4 +1,4 @@
-// In-memory `estimates` table (PRD §7.2). Data resets on restart; MySQL replaces this later.
+// The `estimates` table (PRD §7.2). Held in memory and saved through src/db/persistence.
 import { createTable } from './table.js';
 
 export const ESTIMATE_STATUSES = ['draft', 'approved', 'sent', 'approved_send_failed', 'superseded'];

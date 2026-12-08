@@ -1,5 +1,5 @@
-// In-memory repos for the remaining PRD §7.2 tables. Each is a thin table with the enum
-// checks from the DDL. Data resets on restart; MySQL repos replace these later.
+// Repos for the remaining PRD §7.2 tables. Each is a thin table with the enum checks from the DDL.
+// Held in memory and saved through src/db/persistence (see table.js).
 import { createTable } from './table.js';
 
 const byEnquiry = (t) => (enquiryId) => t.find((r) => r.enquiryId === enquiryId);
@@ -76,8 +76,19 @@ export function createActivityStore(scope) {
   return { create: t.insert, all: t.all, listByEnquiry: byEnquiry(t) };
 }
 
-/** One-tap link ids that were already used (single use). In memory like everything else. */
-export function createUsedLinkStore() {
+/** One-tap link ids that were already used (single use). Saved as an array of [id, usedAt] pairs. */
+export function createUsedLinkStore(scope = {}) {
   const used = new Map();
-  return { has: (id) => used.has(id), add: (id, at = new Date()) => { used.set(id, at); }, size: () => used.size };
+  scope.register?.('usedLinks', {
+    snapshot: () => ({ links: [...used.entries()] }),
+    restore(data) {
+      used.clear();
+      for (const [id, at] of data?.links ?? []) used.set(id, at);
+    },
+  });
+  return {
+    has: (id) => used.has(id),
+    add: (id, at = new Date()) => { used.set(id, at); scope.onChange?.(); },
+    size: () => used.size,
+  };
 }

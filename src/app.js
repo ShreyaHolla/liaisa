@@ -71,7 +71,7 @@ export function createApp(config, deps = buildDeps(config)) {
   app.use('/img', express.static(path.join(here, 'public', 'img'), staticOptions));
   // Some browsers ask for /favicon.ico whatever the page says: send them to the versioned SVG.
   app.get('/favicon.ico', (req, res) => res.redirect(302, assets.asset('/img/favicon.svg')));
-  app.use(publicRoutes(config));
+  app.use(publicRoutes(config, { db: () => deps.persistence?.isHealthy() ?? false }));
   app.use(contactRoutes({ store: deps.contacts ?? registry.bySlug(DEMO_SLUG)?.contactMessages, mailer: deps.mailer, config }));
   // Customer pages for one business: /b/:slug/enquire, /b/:slug/api/enquiries, /b/:slug/q/:token.
   app.use('/b/:slug', businessRoutes({ registry, ai: deps.ai, config, mailer: deps.mailer }));

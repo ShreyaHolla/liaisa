@@ -1,5 +1,5 @@
 // Signup: a new business from the starter template, its owner logged in, then Setup with a short checklist.
-// In-memory demo: data may reset (said on the page). Per-IP limit, honeypot field, and a cap on businesses.
+// Demo: data is saved, but may be cleared at any time (said on the page). Per-IP limit, honeypot field, and a cap on businesses.
 import express, { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { rateLimit } from 'express-rate-limit';

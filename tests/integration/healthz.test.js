@@ -26,3 +26,11 @@ test('M1 GET / renders the Liaisa home placeholder', async () => {
   assert.match(res.headers['content-type'], /html/);
   assert.match(res.text, /Liaisa/);
 });
+
+test('/healthz db follows the persistence status', async () => {
+  let healthy = false;
+  const a = createApp(loadConfig({ NODE_ENV: 'test' }), { ...(await import('../../src/container.js')).buildDeps(loadConfig({ NODE_ENV: 'test' })), persistence: { isHealthy: () => healthy } });
+  assert.equal((await request(a).get('/healthz')).body.db, false);
+  healthy = true;
+  assert.equal((await request(a).get('/healthz')).body.db, true);
+});

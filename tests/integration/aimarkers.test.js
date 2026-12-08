@@ -6,6 +6,7 @@ import request from 'supertest';
 import { setup as agentSetup, START } from '../helpers/agentApp.js';
 import { setupOwner, login, byName, estimateOf } from '../helpers/ownerApp.js';
 import { scenarios } from '../../src/ai/mockClient.js';
+import { REQ_READY, SUNDAY } from '../helpers/dates.js';
 import { calculateEstimate } from '../../src/services/pricing/calculateEstimate.js';
 import { DEMO_PRICING_CONFIG } from '../../src/seed.js';
 import { signLink } from '../../src/services/quotes/oneTap.js';
@@ -65,7 +66,7 @@ test('customer screens: the assistant’s question and "What we understood" carr
   assert.match(start.text, /<span class="tag">Form<\/span> You fill this in\. Liaisa may ask one follow-up question\./);
   assert.equal(count(start.text, BADGE_ALL), 0, 'the empty form has nothing written by AI');
 
-  const done = agentSetup({ steps: scenarios.ready() });
+  const done = agentSetup({ steps: scenarios.ready(REQ_READY) });
   const res = await request(done.app).post('/b/mehfil-kitchen/api/enquiries').set('Accept', 'text/html').type('form').send({ ...START, name: 'Priya' });
   assert.match(res.text, /What we understood <span class="ai-badge"/);
   assert.match(res.text, BADGE);
@@ -76,7 +77,7 @@ test('customer screens: the assistant’s question and "What we understood" carr
   const fallback = await request(fb.app).post('/b/mehfil-kitchen/api/enquiries').set('Accept', 'text/html').type('form').send({ ...START, name: 'Meera' });
   assert.match(fallback.text, /<span class="tag">Form<\/span> Fixed fields\./);
   const formDone = await request(fb.app).post(`/b/mehfil-kitchen/api/enquiries/${first.body.publicId}/form`).set('Accept', 'text/html').type('form')
-    .send({ service_id: 'veg_buffet', quantity: '40', event_date: '2026-12-13', location: 'Koramangala' });
+    .send({ service_id: 'veg_buffet', quantity: '40', event_date: SUNDAY, location: 'Koramangala' });
   assert.match(formDone.text, /What we understood <span class="tag">Form<\/span>/);
   assert.equal(count(formDone.text, BADGE_ALL), 0);
 });

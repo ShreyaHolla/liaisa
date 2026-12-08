@@ -34,13 +34,12 @@ Node.js (LTS; **use no features newer than Node 20**, host version unverified) +
 
 SMTP: username is the full email address. If login is rejected at `smtp.titan.email`, use `smtpout.secureserver.net`.
 
+Data: working copy in memory, saved as JSON snapshots to one MySQL table (`docs/PERSISTENCE.md`). Memory-only when `DB_HOST` is unset or the DB is unavailable. Sessions are not saved.
+
 ## Commands (fill in as they're created)
 - `npm run dev` — local server, mock AI (`node --watch`)
 - `npm start` — run `node src/server.js` (what the host runs)
 - `npm test` — unit + integration tests (mock AI, no cost); runner is `scripts/test.js` (node:test, Node 20-safe)
 - `npm run eval` — 10 real cases with live Claude (**costs credits; only after a prompt or model change**)
-- `npm run migrate` / `npm run seed`
 - `npm run package` — build `liaisa-<sha>.zip` for deploy (no `.env`, tests or docs)
-- `npm run backup` — dump production MySQL to `~/liaisa-backups/` (outside the repo). **Run before every deploy and migration.**
-- `npm run demo:reset` — re-seed demo data (only when `DEMO_RESET_ALLOWED=true`)
 - Deploy: `[ gddy commands go here once confirmed ]` — see `docs/ARCHITECTURE.md` §3.4–3.6 (incl. rollback)

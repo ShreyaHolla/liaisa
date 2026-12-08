@@ -9,11 +9,11 @@
     "node": "22.x"
   },
   "scripts": {
-    "dev": "node --env-file=.env --watch src/server.js",
+    "dev": "node --env-file-if-exists=.env --watch src/server.js",
     "build": "echo build",
     "start": "node src/server.js",
     "test": "node scripts/test.js",
-    "eval": "node --env-file=.env tests/eval.js",
+    "eval": "node --env-file-if-exists=.env tests/eval.js",
     "test:pricing": "node --test --experimental-test-coverage --test-coverage-include=src/services/pricing/*.js --test-coverage-branches=100 tests/unit/pricing.test.js",
     "hash-password": "node scripts/hash-password.js",
     "package": "node scripts/package.js"
@@ -26,6 +26,7 @@
     "express-rate-limit": "^8.7.5",
     "express-session": "^1.19.0",
     "helmet": "^8.3.0",
+    "mysql2": "^3.26.1",
     "nodemailer": "^10.6.0",
     "qrcode": "^1.5.4",
     "zod": "^4.6.7"
