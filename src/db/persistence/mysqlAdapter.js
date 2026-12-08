@@ -1,10 +1,14 @@
-// MySQL side of the snapshots. The table is created by hand (docs/PERSISTENCE.md); this code never creates or alters
+// MySQL side of the snapshots (table: DB_TABLE, default liaisa_snapshots). The table is created by hand (docs/PERSISTENCE.md); this code never creates or alters
 // anything. `rev` is the primary key, so two writers can never both save the same revision: the loser gets a
 // duplicate-key error, which we report as "not saved" (false).
-const TABLE = 'liaisa_snapshots';
+import { DEFAULT_TABLE, isValidTable } from './tableName.js';
+
 const KEEP = 3;
 
 export async function createMysqlAdapter(db, { keep = KEEP } = {}) {
+  const table = db.table ?? DEFAULT_TABLE;
+  if (!isValidTable(table)) throw new Error('invalid DB_TABLE');
+  const TABLE = `\`${table}\``;
   const mysql = await import('mysql2/promise');
   const pool = mysql.createPool({
     host: db.host, port: db.port, user: db.user, password: db.password, database: db.name,

@@ -4,7 +4,7 @@ Liaisa keeps its working data in memory and saves the whole state to MySQL as on
 
 ## One-off setup: create the table
 
-Run this once in the GoDaddy SQL console, on the database named in `DB_NAME`. The app never creates or alters tables itself.
+Save the statement below as a `.sql` file and upload it with **Import SQL** on the app's **Hosted Database** settings page. The app never creates or alters tables itself. To use another table name, change it in the file and set `DB_TABLE` to match.
 
 ```sql
 CREATE TABLE IF NOT EXISTS liaisa_snapshots (
@@ -19,11 +19,17 @@ CREATE TABLE IF NOT EXISTS liaisa_snapshots (
 
 Set `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` and `DB_NAME` as environment variables on the host (never in the repo). With `DB_HOST` unset the app runs in memory only.
 
+`DB_TABLE` is optional (default `liaisa_snapshots`). It goes into SQL text, so it must match `/^[a-z][a-z0-9_]{0,40}$/`. If it does not, the app logs a warning and runs memory-only (persistence is not started).
+
+### Preview and publish share one database
+
+The preview and the published site use the same database. Two instances writing the same table would fight over revisions, so **give PREVIEW its own table**: set `DB_TABLE=liaisa_snapshots_preview` there, and import a second `.sql` file that creates that table (same statement, new name). Leave `DB_TABLE` unset (or `liaisa_snapshots`) for publish.
+
 ## How it behaves
 
-- **Boot:** the latest readable snapshot is loaded *before* the server listens. The demo business is seeded only when no snapshot exists. The demo owner is always re-read from the environment.
+- **Boot:** the latest readable snapshot is loaded *before* the server listens, but the first load is capped at about 3 seconds. If it is slower, the app starts memory-only (writes off) and the load carries on in the background with the usual backoff and the same never-merge rule. The demo business is seeded only when no snapshot exists. The demo owner is always re-read from the environment.
 - **Saving:** every change marks the state dirty; one second later the whole state is saved as the next revision (`rev + 1`). The three newest snapshots are kept. A final save runs on SIGTERM and SIGINT.
-- **Revision check:** `rev` is the primary key. If another process already saved that revision, this process stops writing (it logs an error).
+- **Revision check:** `rev` is the primary key. If another process already saved that revision, this process reloads the newest readable snapshot, adopts it, and resumes saving. It logs how many local changes were dropped. At most 3 such recoveries per minute; after that writes stay off and it logs an error (restart the app; check that no other instance uses the same table).
 - **Nothing is written before a load has succeeded.** If MySQL is down, the table is missing, or no snapshot can be read, the app serves from memory with writes off and keeps retrying the load. It never merges: a later load is adopted only if nothing changed in memory since boot; otherwise restart the app.
 - **Interrupted sends:** follow-ups and outreach messages left in `sending`, and contact messages left `pending`, are marked `failed` at boot so the owner can retry.
 - **Not saved:** sessions (owners log in again after a restart), rate-limit counters, in-flight send locks.

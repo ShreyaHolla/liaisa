@@ -184,5 +184,5 @@ test('DB_*: none set means memory-only; DB_HOST needs user, password and name', 
   assert.equal(loadConfig({ NODE_ENV: 'test' }).db, null);
   assert.throws(() => loadConfig({ NODE_ENV: 'test', DB_HOST: 'h' }), /DB_USER[\s\S]*DB_PASSWORD[\s\S]*DB_NAME/);
   const c = loadConfig({ NODE_ENV: 'test', DB_HOST: 'h', DB_USER: 'u', DB_PASSWORD: 'p', DB_NAME: 'n' });
-  assert.deepEqual(c.db, { host: 'h', port: 3306, user: 'u', password: 'p', name: 'n' });
+  assert.deepEqual(c.db, { host: 'h', port: 3306, user: 'u', password: 'p', name: 'n', table: 'liaisa_snapshots' });
 });

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DEFAULT_TABLE, isValidTable } from './db/persistence/tableName.js';
 
 // Treat empty-string env vars (common on hosting panels) as unset.
 const blankToUndefined = (v) => (v === '' ? undefined : v);
@@ -57,6 +58,8 @@ const schema = z
     DB_USER: opt(z.string()),
     DB_PASSWORD: opt(z.string()),
     DB_NAME: opt(z.string()),
+    // Snapshot table name. Put in SQL text, so it is checked below (an invalid one turns persistence off).
+    DB_TABLE: withDefault(z.string(), DEFAULT_TABLE),
     MAIL_ENABLED: bool('false'),
     ANTHROPIC_API_KEY: opt(z.string()),
     SMTP_HOST: opt(z.string()),
@@ -126,6 +129,14 @@ export function loadConfig(env = process.env) {
     if (off.length) warnings.push(`Disabled features in production: ${off.join('; ')}`);
   }
 
+  let db = e.DB_HOST ? { host: e.DB_HOST, port: e.DB_PORT, user: e.DB_USER, password: e.DB_PASSWORD, name: e.DB_NAME, table: e.DB_TABLE } : null;
+  let dbOff = null; // why persistence is off although DB_HOST is set
+  if (db && !isValidTable(e.DB_TABLE)) {
+    db = null;
+    dbOff = 'DB_TABLE is invalid (lowercase letters, digits and _, starting with a letter, at most 41 characters)';
+    warnings.push(`Persistence is OFF: ${dbOff}. Data is in memory only.`);
+  }
+
   const notes = [];
   // Sessions use MemoryStore on purpose (see middleware/session.js), so say so once instead of
   // letting express-session print its generic production warning. Business data is saved separately.
@@ -158,7 +169,8 @@ export function loadConfig(env = process.env) {
     clientDraftDailyCap: e.CLIENT_DRAFT_DAILY_CAP,
     clientDiscoveryDailyCap: e.CLIENT_DISCOVERY_DAILY_CAP,
     whatsappCountryCode: e.WHATSAPP_DEFAULT_COUNTRY_CODE,
-    db: e.DB_HOST ? { host: e.DB_HOST, port: e.DB_PORT, user: e.DB_USER, password: e.DB_PASSWORD, name: e.DB_NAME } : null,
+    db,
+    dbOff,
     mailEnabled: e.MAIL_ENABLED,
     ownerEmail: e.OWNER_EMAIL,
     mailFrom: e.MAIL_FROM,

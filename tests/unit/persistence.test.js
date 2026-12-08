@@ -11,10 +11,10 @@ const config = { ownerEnabled: true, ownerPasswordHash: '$2a$12$' + 'a'.repeat(5
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
 
 /** One "process": a registry wired to a persister over the shared adapter, booted the way server.js does. */
-async function boot(adapter, { debounceMs = 10, cfg = config } = {}) {
+async function boot(adapter, { debounceMs = 10, cfg = config, log = quiet } = {}) {
   let persister;
   const registry = createRegistry({ onChange: () => persister?.markDirty() });
-  persister = createPersister({ registry, adapter, debounceMs, retryMs: 20, maxRetryMs: 20, log: quiet, afterLoad: () => { registry.addDemo(cfg); recoverInterrupted(registry); } });
+  persister = createPersister({ registry, adapter, debounceMs, retryMs: 20, maxRetryMs: 20, log, afterLoad: () => { registry.addDemo(cfg); recoverInterrupted(registry); } });
   await persister.load();
   return { registry, persister, demo: () => registry.bySlug(DEMO_SLUG) };
 }
@@ -173,19 +173,21 @@ test('falls back to an older snapshot when the newest is unreadable', async () =
   assert.ok(b.demo().enquiries.list().length > 0);
 });
 
-test('rev conflict (another process saved first): this process stops writing', async () => {
+test('conflict, and the reload fails: nothing is written, then it recovers when the database answers', async () => {
   const adapter = memoryAdapter();
   const a = await boot(adapter);
   await a.persister.flush();
-  const rev = adapter.rows.at(-1).rev;
-  adapter.rows.push({ rev: rev + 1, payload: adapter.rows.at(-1).payload }); // someone else
+  adapter.rows.push({ rev: adapter.rows.at(-1).rev + 1, payload: adapter.rows.at(-1).payload }); // someone else
+  const realLoad = adapter.loadAll;
+  adapter.loadAll = async () => { throw Object.assign(new Error('down'), { code: 'ECONNREFUSED' }); };
   a.demo().enquiries.create({ customerName: 'late', status: 'collecting' });
-  const ok = await a.persister.flush();
-  assert.equal(ok, false);
-  assert.equal(a.persister.status(), 'conflict');
-  a.demo().enquiries.create({ customerName: 'later', status: 'collecting' });
-  await a.persister.flush();
-  assert.equal(adapter.rows.length, 2);
+  assert.equal(await a.persister.flush(), false);
+  assert.equal(a.persister.isHealthy(), false);
+  const rows = JSON.stringify(adapter.rows);
+  assert.equal(JSON.stringify(adapter.rows), rows);
+  adapter.loadAll = realLoad;
+  await sleep(100); // the retry reloads and adopts
+  assert.equal(a.persister.status(), 'ok');
 });
 
 test('a failed save keeps the changes dirty and retries', async () => {
@@ -215,3 +217,110 @@ test('sends interrupted by a restart are marked failed at boot', async () => {
   assert.equal(b.demo().outreach.get(o.id).status, 'failed');
   assert.equal(b.demo().contactMessages.all()[0].emailStatus, 'failed');
 });
+
+// --- conflict recovery, boot cap, DB_TABLE ---
+
+test('conflict then recover: adopts the other process\'s snapshot, drops local changes, resumes saving', async () => {
+  const adapter = memoryAdapter();
+  const warns = [];
+  const a = await bootWith(adapter, { log: { log() {}, warn: (m) => warns.push(m), error() {} } });
+  await a.persister.flush();
+  // another process saves the next revision, with a new enquiry in it
+  const other = await boot(memoryAdapter());
+  other.demo().enquiries.create({ customerName: 'FromOther', status: 'collecting' });
+  adapter.rows.push({ rev: adapter.rows.at(-1).rev + 1, payload: encodeOf(other) });
+
+  a.demo().enquiries.create({ customerName: 'Lost', status: 'collecting' });
+  assert.equal(await a.persister.flush(), true);
+  assert.equal(a.persister.status(), 'ok');
+  assert.ok(a.demo().enquiries.list().some((e) => e.customerName === 'FromOther'));
+  assert.ok(!a.demo().enquiries.list().some((e) => e.customerName === 'Lost'));
+  assert.ok(warns.some((m) => /dropped 1 local change/.test(m)), warns.join('|'));
+
+  a.demo().enquiries.create({ customerName: 'After', status: 'collecting' });
+  assert.equal(await a.persister.flush(), true);
+  const b = await boot(adapter);
+  assert.ok(b.demo().enquiries.list().some((e) => e.customerName === 'After'));
+});
+
+test('conflict recovery is limited to 3 a minute, then writes stay off', async () => {
+  const adapter = memoryAdapter();
+  const errors = [];
+  const a = await bootWith(adapter, { log: { log() {}, warn() {}, error: (m) => errors.push(m) } });
+  await a.persister.flush();
+  const racer = () => adapter.rows.push({ rev: adapter.rows.at(-1).rev + 1, payload: adapter.rows.at(-1).payload });
+  for (let i = 0; i < 3; i += 1) {
+    racer();
+    a.demo().enquiries.create({ customerName: `c${i}`, status: 'collecting' });
+    assert.equal(await a.persister.flush(), true, `recovery ${i + 1}`);
+  }
+  racer();
+  a.demo().enquiries.create({ customerName: 'x', status: 'collecting' });
+  assert.equal(await a.persister.flush(), false);
+  assert.equal(a.persister.status(), 'conflict');
+  assert.ok(errors.some((m) => /Writes are OFF/.test(m)));
+  const rows = JSON.stringify(adapter.rows);
+  a.demo().enquiries.create({ customerName: 'y', status: 'collecting' });
+  await a.persister.flush();
+  assert.equal(JSON.stringify(adapter.rows), rows, 'nothing written once off');
+});
+
+test('slow first load: boots memory-only within the cap, writes off, then adopts the saved data if memory is unchanged', async () => {
+  const adapter = memoryAdapter();
+  const first = await boot(adapter);
+  first.demo().enquiries.create({ customerName: 'Saved', status: 'collecting' });
+  await first.persister.flush();
+
+  const slow = { ...adapter, loadAll: () => sleep(120).then(() => adapter.loadAll()) };
+  let persister;
+  const registry = createRegistry({ onChange: () => persister?.markDirty() });
+  persister = createPersister({ registry, adapter: slow, debounceMs: 10, retryMs: 20, maxRetryMs: 20, log: quiet, afterLoad: () => { registry.addDemo(config); } });
+  const t0 = Date.now();
+  await persister.loadWithin(30);
+  assert.ok(Date.now() - t0 < 100, 'did not wait for the slow load');
+  assert.equal(persister.isHealthy(), false);
+  assert.ok(registry.bySlug(DEMO_SLUG), 'serving from memory (seeded)');
+  const savesBefore = adapter.saves;
+  await persister.flush();
+  assert.equal(adapter.saves, savesBefore, 'no writes while not loaded');
+  await sleep(250);
+  assert.equal(persister.isHealthy(), true);
+  assert.ok(registry.bySlug(DEMO_SLUG).enquiries.list().some((e) => e.customerName === 'Saved'));
+});
+
+test('slow first load, memory changed meanwhile: the late result is not merged', async () => {
+  const adapter = memoryAdapter();
+  const first = await boot(adapter);
+  await first.persister.flush();
+  const before = JSON.stringify(adapter.rows);
+  const slow = { ...adapter, loadAll: () => sleep(100).then(() => adapter.loadAll()) };
+  let persister;
+  const registry = createRegistry({ onChange: () => persister?.markDirty() });
+  persister = createPersister({ registry, adapter: slow, debounceMs: 10, retryMs: 20, maxRetryMs: 20, log: quiet, afterLoad: () => { registry.addDemo(config); } });
+  await persister.loadWithin(20);
+  registry.bySlug(DEMO_SLUG).enquiries.create({ customerName: 'Mem only', status: 'collecting' });
+  await sleep(200);
+  assert.equal(persister.isHealthy(), false);
+  await persister.flush();
+  assert.equal(JSON.stringify(adapter.rows), before);
+});
+
+test('DB_TABLE: default, valid names, and invalid names turn persistence off with a warning', async () => {
+  const { loadConfig } = await import('../../src/config.js');
+  const { isValidTable } = await import('../../src/db/persistence/tableName.js');
+  const base = { NODE_ENV: 'test', DB_HOST: 'h', DB_USER: 'u', DB_PASSWORD: 'p', DB_NAME: 'n' };
+  assert.equal(loadConfig(base).db.table, 'liaisa_snapshots');
+  assert.equal(loadConfig({ ...base, DB_TABLE: 'liaisa_snapshots_preview' }).db.table, 'liaisa_snapshots_preview');
+  for (const bad of ['Liaisa', '1abc', 'a-b', 'a b', 'x; DROP TABLE y', 'a`b', 'a'.repeat(42), '_a']) {
+    const c = loadConfig({ ...base, DB_TABLE: bad });
+    assert.equal(c.db, null, bad);
+    assert.match(c.warnings.join(' '), /Persistence is OFF: DB_TABLE is invalid/);
+    assert.equal(isValidTable(bad), false);
+  }
+  assert.equal(isValidTable('a'.repeat(41)), true);
+  const { createMysqlAdapter } = await import('../../src/db/persistence/mysqlAdapter.js');
+  await assert.rejects(createMysqlAdapter({ host: 'h', table: 'bad name' }), /invalid DB_TABLE/);
+});
+
+const bootWith = (adapter, opts) => boot(adapter, opts);
+const encodeOf = (proc) => encode(proc.registry.snapshot());

@@ -33,10 +33,10 @@ if (config.db) {
       if (n) console.warn(`Persistence: ${n} send(s) were interrupted by the last restart and are marked failed.`);
     },
   });
-  await persister.load();
+  await persister.loadWithin(3000); // a slow database must not keep the site from starting
   deps = buildDeps(config, { registry, persistence: persister });
 } else {
-  console.log('Persistence: DB_HOST is not set. Data is in memory only and resets when the app restarts.');
+  console.log(`Persistence: ${config.dbOff ?? 'DB_HOST is not set'}. Data is in memory only and resets when the app restarts.`);
   deps = buildDeps(config);
 }
 
