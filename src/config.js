@@ -38,6 +38,9 @@ const schema = z
     AI_MODEL_DISCOVERY: withDefault(z.string(), 'claude-haiku-5-5'),
     CLIENT_DISCOVERY_DAILY_CAP: withDefault(z.coerce.number().int().min(0), 10),
     AI_PRICE_WEB_SEARCH: withDefault(z.coerce.number().min(0), 0.01),
+    // Optional page reading for the Client Finder, e.g. web_fetch_20260209. Empty means off.
+    DISCOVERY_FETCH_TOOL: opt(z.string().regex(/^web_fetch_\d{8}$/)),
+    DISCOVERY_FETCH_BETA: opt(z.string().regex(/^[a-z0-9-]{3,60}$/)),
     CLIENT_DRAFT_DAILY_CAP: withDefault(z.coerce.number().int().min(0), 20),
     AI_DAILY_REQUEST_CAP: withDefault(z.coerce.number().int().min(0), 200),
     // Across ALL businesses: one switch for the whole platform's AI spend. New businesses get lower caps than the demo.
@@ -162,6 +165,8 @@ export function loadConfig(env = process.env) {
       modelOutreach: e.AI_MODEL_OUTREACH,
       modelDiscovery: e.AI_MODEL_DISCOVERY,
       webSearchPrice: e.AI_PRICE_WEB_SEARCH, // USD per search
+      discoveryFetchTool: e.DISCOVERY_FETCH_TOOL,
+      discoveryFetchBeta: e.DISCOVERY_FETCH_BETA,
       dailyCap: e.AI_DAILY_REQUEST_CAP,
       globalDailyCap: e.AI_GLOBAL_DAILY_CAP,
       prices: {

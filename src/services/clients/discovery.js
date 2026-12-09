@@ -16,6 +16,9 @@ export const MAX_LEADS = 8;
 export const MAX_SEARCHES = 5;
 export const CACHE_HOURS = 6;
 const MAX_REQUESTS = 3; // one search turn, plus pause_turn continuations or one nudge
+const MAX_REQUESTS_WITH_FETCH = 5; // reading pages adds turns
+export const MAX_FETCHES = 4;
+export const MAX_FETCH_TOKENS = 6000; // per page: a header, contact section and footer fit; one huge page cannot run up the bill
 const system = fs.readFileSync(new URL('../../../prompts/discovery.md', import.meta.url), 'utf8');
 
 const conflict = (code, message) => Object.assign(new ConflictError(message), { code });
@@ -26,6 +29,23 @@ export const webSearchTool = (city) => ({
   type: 'web_search_20260209', name: 'web_search', max_uses: MAX_SEARCHES, allowed_callers: ['direct'],
   user_location: { type: 'approximate', city, country: 'IN', timezone: 'Asia/Kolkata' },
 });
+
+/**
+ * Optional: let Claude open pages that appeared in its search results, to read the contact, about and footer text.
+ * A server tool: Anthropic fetches the page, so this server fetches nothing. Off unless DISCOVERY_FETCH_TOOL is set.
+ */
+export const webFetchTool = (type) => ({
+  type, name: 'web_fetch', max_uses: MAX_FETCHES, max_content_tokens: MAX_FETCH_TOKENS,
+  ...(type === 'web_fetch_20250910' ? {} : { allowed_callers: ['direct'] }),
+});
+
+/** The beta header the older fetch version needs; a newer version needs none unless DISCOVERY_FETCH_BETA says so. */
+export const fetchBetaOf = (ai) => ai.discoveryFetchBeta ?? (ai.discoveryFetchTool === 'web_fetch_20250910' ? 'web-fetch-2025-09-10' : undefined);
+
+const FETCH_PROMPT = `
+
+## Reading pages
+You can also open a page with the web_fetch tool, but only a page that appeared in your search results. If the page you found shows no public contact, open it, or another result for the same organisation, and look in its contact, about or footer text. Use a contact you can see in that text: the organisation's general email or landline is best. Never guess one. If a page will not open, use null. source_url must be the page where you saw the contact.`;
 
 export const SUBMIT_TOOL = {
   name: 'submit_leads',
@@ -90,6 +110,8 @@ export function sourcesOf(content) {
       for (const r of block.content) if (r?.url) urls.add(normUrl(r.url));
     }
     if (block.type === 'text') for (const c of block.citations ?? []) if (c?.url) urls.add(normUrl(c.url));
+    // A page Claude really opened with web_fetch counts as a source too (an error result has no url).
+    if (block.type === 'web_fetch_tool_result' && block.content?.url) urls.add(normUrl(block.content.url));
   }
   urls.delete(null);
   return urls;
@@ -228,19 +250,24 @@ export async function discoverClients(deps, { service = null, area = null } = {}
   if (block) throw conflict('ai_cap', 'The daily AI limit has been reached. Try again tomorrow.');
 
   const facts = businessFacts(repos, { service, area });
-  const sys = [{ type: 'text', text: system.replaceAll('{{business_name}}', business.businessName), cache_control: { type: 'ephemeral' } }];
+  const fetchType = config.ai.discoveryFetchTool ?? null;
+  const beta = fetchBetaOf(config.ai);
+  const sys = [{ type: 'text', text: system.replaceAll('{{business_name}}', business.businessName) + (fetchType ? FETCH_PROMPT : ''), cache_control: { type: 'ephemeral' } }];
   const messages = [{ role: 'user', content: `Find organisations that could become clients.\n<business>${JSON.stringify(facts).replaceAll('</business>', '[/business]')}</business>` }];
   const run = repos.discoveryRuns.create({ key, service, area, cached: false }, now); // reserves the daily slot before the AI call
 
   const allowed = new Set();
   let submitted = null;
   let searches = 0;
-  for (let i = 0; i < MAX_REQUESTS && !submitted; i += 1) {
+  const maxRequests = fetchType ? MAX_REQUESTS_WITH_FETCH : MAX_REQUESTS;
+  for (let i = 0; i < maxRequests && !submitted; i += 1) {
     let resp;
     const t0 = Date.now();
     try {
       resp = await ai.createMessage({
-        purpose: 'discovery', system: sys, tools: [webSearchTool(business.city), SUBMIT_TOOL], messages, maxTokens: 4000, timeoutMs: 90000,
+        purpose: 'discovery', system: sys, messages, maxTokens: fetchType ? 6000 : 4000, timeoutMs: fetchType ? 120000 : 90000,
+        tools: [webSearchTool(business.city), ...(fetchType ? [webFetchTool(fetchType)] : []), SUBMIT_TOOL],
+        ...(beta ? { headers: { 'anthropic-beta': beta } } : {}),
       });
       logCall(deps, now, resp, Date.now() - t0, null);
     } catch (err) {
