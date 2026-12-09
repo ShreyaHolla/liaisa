@@ -66,6 +66,8 @@ const schema = z
     DB_SSL: withDefault(z.enum(['off', 'require', 'no-verify']), 'off'),
     DB_ALLOW_PUBLIC_KEY: bool('false'),
     MAIL_ENABLED: bool('false'),
+    // smtp: your own mailbox (needs SMTP_*). gateway: GoDaddy Node.js Hosting's built-in email (no SMTP login).
+    MAIL_TRANSPORT: withDefault(z.enum(['smtp', 'gateway']), 'smtp'),
     ANTHROPIC_API_KEY: opt(z.string()),
     SMTP_HOST: opt(z.string()),
     SMTP_PORT: withDefault(z.coerce.number().int().min(1).max(65535), 465),
@@ -91,7 +93,7 @@ const schema = z
     // A secret is required only when the feature that uses it is switched on.
     if (env.AI_ENABLED && env.AI_MODE === 'live') need(['ANTHROPIC_API_KEY']);
     if (env.DB_HOST) need(['DB_USER', 'DB_PASSWORD', 'DB_NAME']);
-    if (env.MAIL_ENABLED) need(['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'OWNER_EMAIL']);
+    if (env.MAIL_ENABLED) need(env.MAIL_TRANSPORT === 'gateway' ? ['OWNER_EMAIL'] : ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'OWNER_EMAIL']);
     // The hash: the base64 form wins outright; the plain form is only looked at when it is absent.
     if (env.OWNER_PASSWORD_HASH_B64) {
       if (!BCRYPT.test(ownerHashOf(env) ?? '')) {
@@ -177,6 +179,7 @@ export function loadConfig(env = process.env) {
     db,
     dbOff,
     mailEnabled: e.MAIL_ENABLED,
+    mailTransport: e.MAIL_TRANSPORT,
     ownerEmail: e.OWNER_EMAIL,
     mailFrom: e.MAIL_FROM,
     ownerEnabled,
