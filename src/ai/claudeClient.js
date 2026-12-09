@@ -9,7 +9,7 @@
 export function createClaudeClient({ apiKey, models, timeoutMs = 20000 }) {
   let sdk = null;
   return {
-    async createMessage({ purpose, system, tools, messages, maxTokens, toolChoice, timeoutMs: callTimeout }) {
+    async createMessage({ purpose, system, tools, messages, maxTokens, toolChoice, timeoutMs: callTimeout, headers }) {
       if (!sdk) {
         const { default: Anthropic } = await import('@anthropic-ai/sdk');
         sdk = new Anthropic({ apiKey, timeout: timeoutMs, maxRetries: 0 });
@@ -22,7 +22,7 @@ export function createClaudeClient({ apiKey, models, timeoutMs = 20000 }) {
         tools,
         tool_choice: toolChoice,
         messages,
-      }, callTimeout ? { timeout: callTimeout } : undefined); // web search needs longer than the intake default
+      }, callTimeout || headers ? { ...(callTimeout ? { timeout: callTimeout } : {}), ...(headers ? { headers } : {}) } : undefined); // web search needs longer than the intake default
       return {
         content: r.content,
         stopReason: r.stop_reason,
