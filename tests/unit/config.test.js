@@ -195,3 +195,16 @@ test('DB_SSL and DB_ALLOW_PUBLIC_KEY: off by default, accepted values only', () 
   assert.equal(loadConfig({ ...base, DB_SSL: '', DB_ALLOW_PUBLIC_KEY: '' }).db.ssl, 'off');
   assert.throws(() => loadConfig({ ...base, DB_SSL: 'maybe' }), /DB_SSL/);
 });
+
+test('MAIL_TRANSPORT=gateway needs OWNER_EMAIL but no SMTP_* values', () => {
+  const cfg = loadConfig({ ...prod, MAIL_ENABLED: 'true', MAIL_TRANSPORT: 'gateway', OWNER_EMAIL: 'owner@example.test' });
+  assert.equal(cfg.mailTransport, 'gateway');
+  assert.equal(cfg.mailEnabled, true);
+  throwsNaming({ ...prod, MAIL_ENABLED: 'true', MAIL_TRANSPORT: 'gateway' }, 'OWNER_EMAIL');
+});
+
+test('MAIL_TRANSPORT defaults to smtp, which still needs the SMTP_* values', () => {
+  assert.equal(loadConfig({ ...prod, MAIL_TRANSPORT: '' }).mailTransport, 'smtp');
+  throwsNaming({ ...prod, MAIL_ENABLED: 'true', OWNER_EMAIL: 'owner@example.test' }, 'SMTP_HOST');
+  assert.throws(() => loadConfig({ ...prod, MAIL_TRANSPORT: 'carrier-pigeon' }), /MAIL_TRANSPORT/);
+});

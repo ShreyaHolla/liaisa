@@ -2,6 +2,7 @@ import { createRegistry } from './db/registry.js';
 import { createMockClient } from './ai/mockClient.js';
 import { createClaudeClient } from './ai/claudeClient.js';
 import { createSmtpMailer } from './mail/smtpTransport.js';
+import { createGatewayMailer } from './mail/gatewayTransport.js';
 
 import { DEMO_SLUG } from './db/repos/index.js';
 
@@ -22,6 +23,6 @@ export function buildDeps(config, { registry: given = null, persistence = null }
     ai: config.aiMode === 'live'
       ? createClaudeClient({ apiKey: config.anthropicApiKey, models: { intake: config.ai.modelIntake, outreach: config.ai.modelOutreach, discovery: config.ai.modelDiscovery } })
       : createMockClient(),
-    mailer: config.mailEnabled ? createSmtpMailer(config.smtp) : null,
+    mailer: !config.mailEnabled ? null : config.mailTransport === 'gateway' ? createGatewayMailer() : createSmtpMailer(config.smtp),
   };
 }
